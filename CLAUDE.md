@@ -8,11 +8,15 @@ Public repository: code and generic documentation only.
 - Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, `test:`...).
 - No direct push to `main`: one branch and one PR per change; ask before merging.
 
-## Planned stack
+## Stack
 
-- `web/`: Vite + TypeScript, no framework.
-- `server/`: FastAPI (Google sign-in, admin page, API), data in a directory mounted at `/data`.
-- Docker image, deployed with Coolify.
+- Monorepo (npm workspaces), TypeScript everywhere.
+- `packages/shared`: zod schemas, parsers (JSON and Markdown), specification and AI prompt text. Single source of truth: the published JSON Schemas are generated from the zod schemas.
+- `apps/server`: Fastify; public format pages (`publicFormat.ts`), `/healthz`, serves `apps/web/dist`.
+- `apps/web`: Vite + TypeScript, no framework. Pasted text is never inserted as HTML (`textContent` only).
+- Docker image (non-root user, healthcheck), deployed with Coolify.
+- The formats are a public contract: an incompatible change means a new `format` version (`@2`).
+- Site interface in French; code, comments, commits and PRs in English.
 
 ## Privacy
 
