@@ -4,10 +4,13 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FORMAT_SPEC_MD } from "@diet/shared";
 import { buildApp } from "../src/app";
+import { openDb } from "../src/db";
+
+const build = async (opts: { staticDir?: string } = {}) => (await buildApp({ db: openDb(":memory:"), ...opts })).app;
 
 describe("public format pages", () => {
   it("serves the spec as Markdown, with safe headers", async () => {
-    const app = await buildApp();
+    const app = await build();
     const r = await app.inject("/format.md");
     expect(r.statusCode).toBe(200);
     expect(r.headers["content-type"]).toContain("text/markdown");
@@ -16,7 +19,7 @@ describe("public format pages", () => {
   });
 
   it("serves both JSON Schemas", async () => {
-    const app = await buildApp();
+    const app = await build();
     for (const name of ["meals", "stock"]) {
       const r = await app.inject(`/format/${name}.schema.json`);
       expect(r.statusCode).toBe(200);
@@ -26,7 +29,7 @@ describe("public format pages", () => {
   });
 
   it("serves the readable page with a strict CSP and escaped content", async () => {
-    const app = await buildApp();
+    const app = await build();
     const r = await app.inject("/format");
     expect(r.statusCode).toBe(200);
     expect(r.headers["content-type"]).toContain("text/html");
@@ -42,7 +45,7 @@ describe("public format pages", () => {
 
   it("the script allowed by the CSP hash is the one in the page", async () => {
     const { createHash } = await import("node:crypto");
-    const app = await buildApp();
+    const app = await build();
     const r = await app.inject("/format");
     const script = /<script>([\s\S]*)<\/script>/.exec(r.body)![1]!;
     const hash = `'sha256-${createHash("sha256").update(script).digest("base64")}'`;
@@ -50,7 +53,7 @@ describe("public format pages", () => {
   });
 
   it("puts protection headers on every response", async () => {
-    const app = await buildApp();
+    const app = await build();
     for (const url of ["/format.md", "/healthz", "/nothing"]) {
       const r = await app.inject(url);
       expect(r.headers["x-frame-options"]).toBe("DENY");
@@ -61,14 +64,14 @@ describe("public format pages", () => {
   it("answers the health check and serves the built site without hiding /format", async () => {
     const dir = mkdtempSync(join(tmpdir(), "diet-"));
     writeFileSync(join(dir, "index.html"), "<h1>site</h1>");
-    const app = await buildApp({ staticDir: dir });
+    const app = await build({ staticDir: dir });
     expect((await app.inject("/healthz")).json()).toEqual({ ok: true });
     expect((await app.inject("/")).body).toContain("site");
     expect((await app.inject("/format.md")).body).toBe(FORMAT_SPEC_MD);
   });
 
-  it("holds no user data: unknown paths are 404", async () => {
-    const app = await buildApp();
-    expect((await app.inject("/api/meals")).statusCode).toBe(404);
+  it("holds no user data: unknown paths are 404, /api needs a session", async () => {
+    const app = await build();
+    expect((await app.inject("/nothing")).statusCode).toBe(404);
   });
 });

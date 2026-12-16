@@ -1,6 +1,16 @@
 # Deployed by Coolify ("Docker Compose" build pack): the image is built by GitHub Actions
 # (.github/workflows/ci.yml) and published on GHCR. Coolify routes its domain to port 3000.
-# Variables (all optional):
+# Set these variables in Coolify (never in this repository):
+#   PUBLIC_URL           public address of the site, https, no trailing slash (required)
+#   GOOGLE_CLIENT_ID     Google OAuth client (required)
+#   GOOGLE_CLIENT_SECRET Google OAuth client secret (required, secret)
+#   ADMIN_EMAIL          first administrator (required). Created at start only when no active
+#                        administrator exists; to hand over, invite and promote someone else.
+#   TRUST_PROXY          1 = one reverse proxy in front, Coolify's (default). Exactly that many
+#                        hops are trusted for the client address; add a hop only if another proxy
+#                        (a CDN...) sits in front of it.
+# Add `${PUBLIC_URL}/auth/callback` to the authorised redirect URIs of the Google client.
+# Optional variables:
 #   IMAGE_TAG  default latest (pin sha-<commit> to roll back)
 #   DATA_DIR   host folder mounted on /data, default /opt/diet/data. It must exist and be owned by
 #              PUID:PGID: `mkdir -p /opt/diet/data && chown 1000:1000 /opt/diet/data`
@@ -16,6 +26,11 @@ services:
     environment:
       # Coolify generates the domain and routes it to port 3000.
       - SERVICE_FQDN_DIETTRACKER_3000
+      - PUBLIC_URL=${PUBLIC_URL:?set PUBLIC_URL}
+      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:?set GOOGLE_CLIENT_ID}
+      - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:?set GOOGLE_CLIENT_SECRET}
+      - ADMIN_EMAIL=${ADMIN_EMAIL:?set ADMIN_EMAIL}
+      - TRUST_PROXY=${TRUST_PROXY:-1}
     expose:
       - "3000"
     volumes:
