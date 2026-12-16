@@ -1,0 +1,344 @@
+import {
+  MEALS_FORMAT,
+  SLOTS,
+  STOCK_FORMAT,
+  mealsDocSchema,
+  stockDocSchema,
+  type Ingredient,
+  type Meal,
+  type MealsDoc,
+  type Slot,
+  type StockDoc,
+  type Unit,
+} from "./core";
+import { fromZod, type FormatIssue } from "./issues";
+
+/**
+ * Copy-and-paste formats: an AI (or a person) prepares meals or a stock in a strict text format,
+ * and the site checks it before using it. JSON is the reference format; the same documents can be
+ * written as Markdown with fixed fields. One paste box handles both, and both kinds of document.
+ */
+export type Source = "json" | "markdown";
+export type Kind = "meals" | "stock";
+export type ParseOk<T> = { ok: true; value: T; source: Source; extracted: boolean };
+export type ParseFail = { ok: false; issues: FormatIssue[]; source?: Source };
+export type ParseResult<T> = ParseOk<T> | ParseFail;
+export type ImportDoc = { kind: "meals"; doc: MealsDoc } | { kind: "stock"; doc: StockDoc };
+
+const KIND_FR: Record<Kind, string> = { meals: "des repas", stock: "du stock" };
+const fail = (path: string, message: string, source?: Source): ParseFail => ({ ok: false, issues: [{ path, message }], ...(source ? { source } : {}) });
+
+/** Names are compared lower-cased, with spaces collapsed; accents are kept. */
+export const normName = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
+const normWord = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+
+// ---- Finding the documents in the pasted text ----
+
+const FENCE = /```[a-zA-Z0-9_-]*[ \t]*\r?\n([\s\S]*?)\r?\n?```/dg;
+
+/** A piece of the pasted text that should hold one document. */
+export interface Body {
+  text: string;
+  /** Lines before it in the pasted text, so errors can name the line of the paste box. */
+  lineOffset: number;
+  /** True when it was found among other text (an AI's chatter). */
+  extracted: boolean;
+}
+
+const newlines = (s: string) => (s.match(/\n/g) ?? []).length;
+const firstTitle = (t: string) => normWord(/^#\s+(\S.*)$/.exec(t.split(/\r?\n/, 1)[0] ?? "")?.[1] ?? "");
+
+/**
+ * The text itself when it starts like a document; otherwise every code fence in it (an AI often
+ * answers with both documents, each in its own block). Null when nothing looks like a document.
+ */
+export function extractBodies(text: string): Body[] | null {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  const lead = text.length - text.trimStart().length;
+  const raw: Body = { text: trimmed, lineOffset: newlines(text.slice(0, lead)), extracted: false };
+  const startsLikeDocument = trimmed.startsWith("{") || trimmed.startsWith("[") || (trimmed.startsWith("#") && ["repas", "stock"].includes(firstTitle(trimmed)));
+  if (startsLikeDocument) return [raw];
+
+  const bodies: Body[] = [];
+  for (const m of text.matchAll(FENCE)) {
+    const [from] = m.indices![1]!;
+    const inner = m[1]!;
+    const skipped = inner.length - inner.trimStart().length;
+    if (inner.trim()) bodies.push({ text: inner.trim(), lineOffset: newlines(text.slice(0, from + skipped)), extracted: false });
+  }
+  if (!bodies.length) return trimmed.startsWith("#") ? [raw] : null;
+  const outside = text.replace(FENCE, "").trim();
+  return bodies.map((b) => ({ ...b, extracted: outside !== "" }));
+}
+
+const NOT_FOUND =
+  "aucun document reconnu : le texte doit commencer par `{` (JSON), ou par `# Repas` / `# Stock` (Markdown), éventuellement dans un bloc de code";
+
+// ---- Checks beyond the schema ----
+
+function checkMeals(doc: MealsDoc): FormatIssue[] {
+  const issues: FormatIssue[] = [];
+  const seen = new Map<string, number>();
+  doc.meals.forEach((m, i) => {
+    const key = normName(m.name);
+    const first = seen.get(key);
+    if (first !== undefined) issues.push({ path: `meals[${i}].name`, message: `doublon : « ${m.name} » existe déjà (repas n°${first + 1})` });
+    else seen.set(key, i);
+    issues.push(...duplicates(m.ingredients, `meals[${i}].ingredients`));
+  });
+  return issues;
+}
+
+function checkStock(doc: StockDoc): FormatIssue[] {
+  return duplicates(doc.items, "items");
+}
+
+function duplicates(list: Ingredient[], base: string): FormatIssue[] {
+  const issues: FormatIssue[] = [];
+  const seen = new Map<string, number>();
+  list.forEach((x, i) => {
+    const key = normName(x.name);
+    const first = seen.get(key);
+    if (first === undefined) { seen.set(key, i); return; }
+    const other = list[first]!;
+    const why =
+      other.unit !== x.unit
+        ? `déjà indiqué avec une autre unité (${other.unit === "piece" ? "pièce" : other.unit}) : pas de conversion entre g, ml et pièce, garde une seule ligne`
+        : "déjà indiqué : additionne les quantités sur une seule ligne";
+    issues.push({ path: `${base}[${i}].name`, message: `« ${x.name} » ${why}` });
+  });
+  return issues;
+}
+
+// ---- JSON ----
+
+function readJson(body: string, lineOffset: number): ParseResult<unknown> {
+  try {
+    return { ok: true, value: JSON.parse(body) as unknown, source: "json", extracted: false };
+  } catch (e) {
+    const message = e instanceof Error ? e.message : "";
+    // Node gives either a position, or only the text around the error: find that text.
+    let at = Number(/position (\d+)/.exec(message)?.[1] ?? NaN);
+    if (Number.isNaN(at)) {
+      const context = /^Unexpected token .*?, (?:\.\.\.)?"([\s\S]*)" is not valid JSON$/.exec(message)?.[1];
+      const found = context ? body.indexOf(context) : -1;
+      at = found >= 0 ? found : NaN;
+    }
+    let where = "";
+    if (!Number.isNaN(at)) {
+      const before = body.slice(0, at);
+      where = ` près de la ligne ${newlines(before) + 1 + lineOffset}, colonne ${before.length - before.lastIndexOf("\n")}`;
+    }
+    return fail("", `JSON invalide : erreur de syntaxe${where} (virgule en trop ou manquante, guillemet oublié, commentaire, ou deux documents collés ensemble ?)`, "json");
+  }
+}
+
+function kindOfJson(value: unknown): Kind | null {
+  const f = typeof value === "object" && value !== null ? (value as { format?: unknown }).format : undefined;
+  if (f === MEALS_FORMAT) return "meals";
+  if (f === STOCK_FORMAT) return "stock";
+  return null;
+}
+
+function validate(kind: Kind, value: unknown, source: Source, locate?: (issue: FormatIssue) => FormatIssue): ParseResult<ImportDoc> {
+  const map = (issues: FormatIssue[]) => (locate ? issues.map(locate) : issues);
+  if (kind === "meals") {
+    const r = mealsDocSchema.safeParse(value);
+    if (!r.success) return { ok: false, issues: map(fromZod(r.error)), source };
+    const issues = checkMeals(r.data);
+    return issues.length ? { ok: false, issues: map(issues), source } : { ok: true, value: { kind, doc: r.data }, source, extracted: false };
+  }
+  const r = stockDocSchema.safeParse(value);
+  if (!r.success) return { ok: false, issues: map(fromZod(r.error)), source };
+  const issues = checkStock(r.data);
+  return issues.length ? { ok: false, issues: map(issues), source } : { ok: true, value: { kind, doc: r.data }, source, extracted: false };
+}
+
+// ---- Markdown ----
+
+const UNIT_WORDS: Record<string, Unit> = { g: "g", ml: "ml", piece: "piece", pieces: "piece" };
+const SLOT_WORDS: Record<string, Slot> = { midi: "lunch", soir: "dinner" };
+const UNIT_HELP = "g, ml ou pièce";
+const LINE_HELP = "ligne d'ingrédient attendue : `- 80 g riz` (quantité, unité, nom)";
+
+interface MdResult {
+  kind: Kind;
+  doc: Record<string, unknown>;
+  /** JSON path -> 1-based Markdown line, to report schema errors against the right line. */
+  lines: Map<string, number>;
+  /** Problems found while reading the lines themselves. */
+  issues: FormatIssue[];
+}
+
+function parseMarkdown(body: string, lineOffset: number): MdResult | ParseFail {
+  const lines = body.split(/\r?\n/);
+  const at = (n: number) => `ligne ${n + 1 + lineOffset}`;
+  const num = (n: number) => n + 1 + lineOffset;
+  let i = 0;
+  while (i < lines.length && !lines[i]!.trim()) i++;
+  const title = /^#\s+(\S.*)$/.exec((lines[i] ?? "").trim());
+  const word = title ? normWord(title[1]!) : "";
+  if (word !== "repas" && word !== "stock") return fail(at(i), "la première ligne doit être `# Repas` ou `# Stock`", "markdown");
+  const kind: Kind = word === "repas" ? "meals" : "stock";
+
+  const issues: FormatIssue[] = [];
+  const lineOf = new Map<string, number>([[kind === "meals" ? "meals" : "items", i + 1 + lineOffset]]);
+  const meals: { name: string; slots: Slot[]; ingredients: Ingredient[] }[] = [];
+  const items: Ingredient[] = [];
+
+  /** `- 80 g riz`; null (and an issue) when the line cannot be read. */
+  const ingredient = (t: string, n: number): Ingredient | null => {
+    const m = /^[-*]\s+(\S+)\s+(\S+)\s+(\S.*)$/.exec(t);
+    if (!m) { issues.push({ path: at(n), message: LINE_HELP }); return null; }
+    const [, q, u, name] = m as unknown as [string, string, string, string];
+    if (/^\d+(?:[.,]\d+)?(?:g|ml|pieces?)$/.test(normWord(q))) {
+      issues.push({ path: at(n), message: "écris un espace entre la quantité et l'unité : `- 80 g riz`" });
+      return null;
+    }
+    const unit = UNIT_WORDS[normWord(u)];
+    const quantityOk = /^\d+(?:[.,]\d+)?$/.test(q);
+    if (!quantityOk) issues.push({ path: at(n), message: `quantité « ${q} » invalide : un nombre positif (ex. 80 ou 0,5)` });
+    if (!unit) issues.push({ path: at(n), message: `unité « ${u} » inconnue (${UNIT_HELP})` });
+    return quantityOk && unit ? { name: name.trim(), quantity: Number(q.replace(",", ".")), unit } : null;
+  };
+
+  let cur: (typeof meals)[number] | null = null;
+  for (i += 1; i < lines.length; i++) {
+    const t = lines[i]!.trim();
+    if (!t) continue;
+    const isItem = /^[-*]\s/.test(t);
+    if (kind === "stock") {
+      const ing = isItem ? ingredient(t, i) : (issues.push({ path: at(i), message: LINE_HELP }), null);
+      if (ing) { lineOf.set(`items[${items.length}]`, num(i)); items.push(ing); }
+      continue;
+    }
+    const h2 = /^##\s+(\S.*)$/.exec(t);
+    if (h2) {
+      cur = { name: h2[1]!.trim(), slots: [], ingredients: [] };
+      lineOf.set(`meals[${meals.length}]`, num(i));
+      meals.push(cur);
+    } else if (!cur) {
+      issues.push({ path: at(i), message: "attendu : un titre de repas `## Nom du repas`" });
+    } else if (/^moments?\s*:/.test(normWord(t))) {
+      lineOf.set(`meals[${meals.length - 1}].slots`, num(i));
+      for (const w of t.slice(t.indexOf(":") + 1).split(",").map((x) => x.trim()).filter(Boolean)) {
+        const s = SLOT_WORDS[normWord(w)];
+        if (!s) issues.push({ path: at(i), message: `moment « ${w} » inconnu (midi ou soir)` });
+        else if (!cur.slots.includes(s)) cur.slots.push(s);
+      }
+    } else if (isItem) {
+      const ing = ingredient(t, i);
+      if (ing) { lineOf.set(`meals[${meals.length - 1}].ingredients[${cur.ingredients.length}]`, num(i)); cur.ingredients.push(ing); }
+    } else {
+      issues.push({ path: at(i), message: "ligne non reconnue (attendu : `Moments : midi, soir` ou `- 80 g riz`)" });
+    }
+  }
+
+  const doc: Record<string, unknown> =
+    kind === "meals"
+      ? { format: MEALS_FORMAT, meals: meals.map(({ name, slots, ingredients }) => ({ name, slots: SLOTS.filter((s) => slots.includes(s)), ingredients })) }
+      : { format: STOCK_FORMAT, items };
+  return { kind, doc, lines: lineOf, issues };
+}
+
+const FIELD_HINT: [RegExp, string][] = [
+  [/(^|\.)slots(\[\d+\])?$/, "moments"],
+  [/(^|\.)ingredients$/, "ingrédients"],
+  [/^meals$/, "repas"],
+  [/^items$/, "articles"],
+];
+
+/** Map a JSON path to the Markdown line where it starts (longest known prefix), keeping the field name. */
+function lineResolver(lines: Map<string, number>) {
+  return (issue: FormatIssue): FormatIssue => {
+    let p = issue.path;
+    while (p) {
+      const n = lines.get(p);
+      if (n !== undefined) {
+        const hint = FIELD_HINT.find(([re]) => re.test(issue.path))?.[1];
+        return { path: `ligne ${n}`, message: hint ? `${hint} : ${issue.message}` : issue.message };
+      }
+      const cut = Math.max(p.lastIndexOf("."), p.lastIndexOf("["));
+      p = cut <= 0 ? "" : p.slice(0, cut);
+    }
+    return issue;
+  };
+}
+
+// ---- Entry points ----
+
+function parseBody(b: Body): ParseResult<ImportDoc> {
+  const { text, lineOffset, extracted } = b;
+  if (text.startsWith("{") || text.startsWith("[")) {
+    const raw = readJson(text, lineOffset);
+    if (!raw.ok) return raw;
+    if (Array.isArray(raw.value)) return fail("", "le document doit être un objet `{ ... }`, pas une liste `[ ... ]`", "json");
+    const kind = kindOfJson(raw.value);
+    if (!kind) return fail("format", `valeur attendue : "${MEALS_FORMAT}" ou "${STOCK_FORMAT}"`, "json");
+    const r = validate(kind, raw.value, "json");
+    return r.ok ? { ...r, extracted } : r;
+  }
+  const md = parseMarkdown(text, lineOffset);
+  if ("ok" in md) return md;
+  // Lines that cannot be read are reported first; the structure is checked once they are fixed.
+  if (md.issues.length) return { ok: false, issues: md.issues, source: "markdown" };
+  const r = validate(md.kind, md.doc, "markdown", lineResolver(md.lines));
+  return r.ok ? { ...r, extracted } : r;
+}
+
+/**
+ * Reads pasted text: JSON or Markdown, meals or stock, detected from the text itself. An AI's
+ * answer with several documents gives one result per document, in order.
+ */
+export function parseAll(text: string): ParseResult<ImportDoc>[] {
+  const bodies = extractBodies(text);
+  if (!bodies) return [fail("", text.trim() ? NOT_FOUND : "le texte est vide")];
+  return bodies.map(parseBody);
+}
+
+/** A single document; several documents in the text are refused (use `parseAll`, `parseMeals`, `parseStock`). */
+export function parseImport(text: string): ParseResult<ImportDoc> {
+  const all = parseAll(text);
+  return all.length === 1 ? all[0]! : fail("", `${all.length} documents trouvés : colle-les un par un (ou utilise la zone de collage, qui les lit tous)`);
+}
+
+/** First successful document of the wanted kind; otherwise the most useful failure. */
+function pick(text: string, kind: Kind): ParseResult<ImportDoc> {
+  const all = parseAll(text);
+  const hit = all.find((r) => r.ok && r.value.kind === kind);
+  if (hit) return hit;
+  const other = all.find((r): r is ParseOk<ImportDoc> => r.ok);
+  if (other) return fail("", `ce texte décrit ${KIND_FR[other.value.kind]}, pas ${KIND_FR[kind]}`, other.source);
+  return all.find((r): r is ParseFail => !r.ok)!;
+}
+
+/** The first document of the text that describes meals (the others are ignored). */
+export function parseMeals(text: string): ParseResult<MealsDoc> {
+  const r = pick(text, "meals");
+  return r.ok && r.value.kind === "meals" ? { ...r, value: r.value.doc } : (r as ParseFail);
+}
+/** The first document of the text that describes the stock (the others are ignored). */
+export function parseStock(text: string): ParseResult<StockDoc> {
+  const r = pick(text, "stock");
+  return r.ok && r.value.kind === "stock" ? { ...r, value: r.value.doc } : (r as ParseFail);
+}
+
+// ---- Export ----
+
+export function toJson(doc: MealsDoc | StockDoc): string {
+  return JSON.stringify(doc, null, 2);
+}
+
+const slotWord = (s: Slot) => (s === "lunch" ? "midi" : "soir");
+const ingLine = (x: Ingredient) => `- ${x.quantity} ${x.unit === "piece" ? "pièce" : x.unit} ${x.name}`;
+
+export function toMarkdown(doc: MealsDoc | StockDoc): string {
+  if ("meals" in doc) {
+    const blocks = doc.meals.map(
+      (m: Meal) => `## ${m.name}\nMoments : ${SLOTS.filter((x) => m.slots.includes(x)).map(slotWord).join(", ")}\n${m.ingredients.map(ingLine).join("\n")}\n`,
+    );
+    return `# Repas\n\n${blocks.join("\n")}`;
+  }
+  return `# Stock\n\n${doc.items.map(ingLine).join("\n")}\n`;
+}

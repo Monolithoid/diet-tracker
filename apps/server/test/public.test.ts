@@ -1,0 +1,74 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { FORMAT_SPEC_MD } from "@diet/shared";
+import { buildApp } from "../src/app";
+
+describe("public format pages", () => {
+  it("serves the spec as Markdown, with safe headers", async () => {
+    const app = await buildApp();
+    const r = await app.inject("/format.md");
+    expect(r.statusCode).toBe(200);
+    expect(r.headers["content-type"]).toContain("text/markdown");
+    expect(r.headers["x-content-type-options"]).toBe("nosniff");
+    expect(r.body).toBe(FORMAT_SPEC_MD);
+  });
+
+  it("serves both JSON Schemas", async () => {
+    const app = await buildApp();
+    for (const name of ["meals", "stock"]) {
+      const r = await app.inject(`/format/${name}.schema.json`);
+      expect(r.statusCode).toBe(200);
+      expect(r.headers["content-type"]).toContain("application/schema+json");
+      expect(r.json().additionalProperties).toBe(false);
+    }
+  });
+
+  it("serves the readable page with a strict CSP and escaped content", async () => {
+    const app = await buildApp();
+    const r = await app.inject("/format");
+    expect(r.statusCode).toBe(200);
+    expect(r.headers["content-type"]).toContain("text/html");
+    const csp = String(r.headers["content-security-policy"]);
+    expect(csp).toContain("default-src 'none'");
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).not.toContain("unsafe-inline'; frame"); // scripts are allowed by hash only
+    expect(csp).toMatch(/script-src 'sha256-[A-Za-z0-9+/=]+'/);
+    expect(r.body).toContain("Copier avec la spécification");
+    
+    expect(r.body).not.toMatch(/<script[^>]*src=/);
+  });
+
+  it("the script allowed by the CSP hash is the one in the page", async () => {
+    const { createHash } = await import("node:crypto");
+    const app = await buildApp();
+    const r = await app.inject("/format");
+    const script = /<script>([\s\S]*)<\/script>/.exec(r.body)![1]!;
+    const hash = `'sha256-${createHash("sha256").update(script).digest("base64")}'`;
+    expect(String(r.headers["content-security-policy"])).toContain(hash);
+  });
+
+  it("puts protection headers on every response", async () => {
+    const app = await buildApp();
+    for (const url of ["/format.md", "/healthz", "/nothing"]) {
+      const r = await app.inject(url);
+      expect(r.headers["x-frame-options"]).toBe("DENY");
+      expect(r.headers["x-content-type-options"]).toBe("nosniff");
+    }
+  });
+
+  it("answers the health check and serves the built site without hiding /format", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "diet-"));
+    writeFileSync(join(dir, "index.html"), "<h1>site</h1>");
+    const app = await buildApp({ staticDir: dir });
+    expect((await app.inject("/healthz")).json()).toEqual({ ok: true });
+    expect((await app.inject("/")).body).toContain("site");
+    expect((await app.inject("/format.md")).body).toBe(FORMAT_SPEC_MD);
+  });
+
+  it("holds no user data: unknown paths are 404", async () => {
+    const app = await buildApp();
+    expect((await app.inject("/api/meals")).statusCode).toBe(404);
+  });
+});
