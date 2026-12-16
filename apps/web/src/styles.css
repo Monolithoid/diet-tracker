@@ -16,3 +16,13 @@ th, td { text-align: left; padding: .35rem .6rem; border-bottom: 1px solid #2a2f
 .meal { background: #1a1d24; border: 1px solid #2a2f3a; border-radius: .5rem; padding: .5rem 1rem; }
 .meal h3 { margin: .25rem 0; }
 .slots { color: #9aa4b5; margin: 0; }
+header { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; border-bottom: 1px solid #2a2f3a; padding-bottom: .5rem; margin-bottom: 1rem; }
+header nav { display: flex; gap: 1rem; flex: 1; }
+.who { color: #9aa4b5; }
+a.button { display: inline-block; background: #4cc38a; color: #06210f; border-radius: .5rem; padding: .6rem 1rem; font-weight: 600; text-decoration: none; }
+input, select { background: #1a1d24; color: inherit; border: 1px solid #2a2f3a; border-radius: .5rem; padding: .5rem; font-size: 1rem; margin-right: .5rem; }
+.invite { margin: 1rem 0; }
+tr.off { opacity: .55; }
+.row-actions button { font-size: .85rem; padding: .3rem .6rem; margin: .1rem; }
+button.danger { background: #ff8a80; }
+.delete { margin-top: 2rem; color: #9aa4b5; }
