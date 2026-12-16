@@ -1,0 +1,46 @@
+import { MEALS_FORMAT, STOCK_FORMAT, toJson, toMarkdown, type Ingredient, type StoredMeal, type StoredStockItem } from "@diet/shared";
+import { ApiError } from "./api";
+import { el } from "./dom";
+
+export const UNIT_FR = { g: "g", ml: "ml", piece: "pièce" } as const;
+export const SLOT_FR = { lunch: "midi", dinner: "soir" } as const;
+export const qty = (i: Pick<Ingredient, "quantity" | "unit">) => `${i.quantity} ${UNIT_FR[i.unit]}`;
+
+const ERRORS: Record<string, string> = {
+  unit_conflict: "Cet article est déjà au stock avec une autre unité (pas de conversion entre g, ml et pièce).",
+  quantity_too_large: "Le total dépasserait 100000 : quantité refusée.",
+  too_many_meals: "Trop de repas : 500 au plus.",
+  too_many_items: "Trop d'articles : 1000 au plus.",
+  invalid_request: "Valeur invalide.",
+  meal_not_found: "Ce repas n'existe plus.",
+  item_not_found: "Cet article n'existe plus.",
+};
+
+/** A short French message for a failed call. */
+export const errorText = (e: unknown) => (e instanceof ApiError ? (ERRORS[e.code] ?? "Action refusée.") : "Erreur réseau : réessaie.");
+
+/** Copies text, and tells the person on the button itself. */
+export async function copy(text: string, button: HTMLButtonElement) {
+  const label = button.textContent;
+  try {
+    await navigator.clipboard.writeText(text);
+    button.textContent = "Copié";
+  } catch {
+    button.textContent = "Copie impossible";
+  }
+  setTimeout(() => (button.textContent = label), 1500);
+}
+
+/** "Copy as JSON / Markdown" buttons: what to give back to the AI assistant. */
+export function copyButtons(what: "meals" | "stock", get: () => StoredMeal[] | StoredStockItem[]): HTMLElement {
+  const doc = () =>
+    what === "meals"
+      ? ({ format: MEALS_FORMAT, meals: (get() as StoredMeal[]).map(({ name, slots, ingredients }) => ({ name, slots, ingredients })) } as const)
+      : ({ format: STOCK_FORMAT, items: (get() as StoredStockItem[]).map(({ name, quantity, unit }) => ({ name, quantity, unit })) } as const);
+  const label = what === "meals" ? "mes repas" : "mon stock";
+  const json = el("button", { type: "button", class: "ghost" }, `Copier ${label} en JSON`);
+  const md = el("button", { type: "button", class: "ghost" }, `Copier ${label} en Markdown`);
+  json.onclick = () => void copy(toJson(doc()), json);
+  md.onclick = () => void copy(toMarkdown(doc()), md);
+  return el("p", { class: "actions" }, json, md);
+}

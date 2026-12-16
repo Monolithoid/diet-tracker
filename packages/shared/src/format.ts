@@ -28,8 +28,8 @@ export type ImportDoc = { kind: "meals"; doc: MealsDoc } | { kind: "stock"; doc:
 const KIND_FR: Record<Kind, string> = { meals: "des repas", stock: "du stock" };
 const fail = (path: string, message: string, source?: Source): ParseFail => ({ ok: false, issues: [{ path, message }], ...(source ? { source } : {}) });
 
-/** Names are compared lower-cased, with spaces collapsed; accents are kept. */
-export const normName = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
+/** Names are compared lower-cased, with spaces collapsed and one Unicode form; accents are kept. */
+export const normName = (s: string) => s.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
 const normWord = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 
 // ---- Finding the documents in the pasted text ----
@@ -264,6 +264,16 @@ function lineResolver(lines: Map<string, number>) {
     }
     return issue;
   };
+}
+
+/** Checks a document that did not come from text (an API body): schema, then duplicates. */
+export function validateMealsDoc(value: unknown): ParseResult<MealsDoc> {
+  const r = validate("meals", value, "json");
+  return r.ok && r.value.kind === "meals" ? { ...r, value: r.value.doc } : (r as ParseFail);
+}
+export function validateStockDoc(value: unknown): ParseResult<StockDoc> {
+  const r = validate("stock", value, "json");
+  return r.ok && r.value.kind === "stock" ? { ...r, value: r.value.doc } : (r as ParseFail);
 }
 
 // ---- Entry points ----

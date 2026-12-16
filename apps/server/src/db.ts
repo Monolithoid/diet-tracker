@@ -13,6 +13,7 @@ export type DB = DatabaseSync;
  * enforces it.
  */
 const MIGRATIONS: string[] = [
+  // 1: accounts and sign-in
   `
 CREATE TABLE users (
   id TEXT PRIMARY KEY,
@@ -36,6 +37,42 @@ CREATE TABLE login_attempts (
   nonce TEXT NOT NULL,
   verifier TEXT NOT NULL,
   expires_at INTEGER NOT NULL
+);
+`,
+  // 2: meals and stock, one set per person
+  `
+CREATE TABLE meals (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  name_key TEXT NOT NULL,
+  lunch INTEGER NOT NULL CHECK (lunch IN (0, 1)),
+  dinner INTEGER NOT NULL CHECK (dinner IN (0, 1)),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  UNIQUE (user_id, name_key)
+);
+CREATE TABLE meal_ingredients (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  meal_id TEXT NOT NULL REFERENCES meals(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  name_key TEXT NOT NULL,
+  quantity REAL NOT NULL,
+  unit TEXT NOT NULL CHECK (unit IN ('g', 'ml', 'piece'))
+);
+CREATE INDEX meal_ingredients_meal ON meal_ingredients(meal_id);
+CREATE INDEX meal_ingredients_user ON meal_ingredients(user_id, meal_id, position);
+CREATE TABLE stock_items (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  name_key TEXT NOT NULL,
+  quantity REAL NOT NULL,
+  unit TEXT NOT NULL CHECK (unit IN ('g', 'ml', 'piece')),
+  updated_at INTEGER NOT NULL,
+  UNIQUE (user_id, name_key)
 );
 `,
 ];
@@ -67,7 +104,11 @@ export function tx<T>(db: DB, fn: () => T): T {
     db.exec("COMMIT");
     return r;
   } catch (e) {
-    db.exec("ROLLBACK");
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+      // SQLite already ended the transaction (e.g. disk full): keep the original error
+    }
     throw e;
   }
 }

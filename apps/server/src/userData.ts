@@ -1,0 +1,184 @@
+import { randomUUID } from "node:crypto";
+import {
+  normName,
+  SLOTS,
+  type Ingredient,
+  type MealsDoc,
+  type MealsImportResult,
+  type StockDoc,
+  type StockImportResult,
+  type StockImportMode,
+  type StoredMeal,
+  type StoredStockItem,
+} from "@diet/shared";
+import { tx, type DB } from "./db";
+import { HttpError } from "./service";
+
+export const MAX_MEALS = 500;
+export const MAX_STOCK_ITEMS = 1000;
+/** Same bound as the format: what is stored must always be exportable and importable again. */
+export const MAX_QUANTITY = 100000;
+
+type Row = Record<string, unknown>;
+/** Quantities are rounded after every calculation: 0.1 + 0.2 must stay 0.3. */
+export const round3 = (n: number) => Math.round(n * 1000) / 1000;
+/** French alphabetical order: SQLite would sort the bytes, so "œuf" and "éclair" would land after "z". */
+const collator = new Intl.Collator("fr", { sensitivity: "base" });
+const byName = <T extends { name: string }>(list: T[]) => list.sort((a, b) => collator.compare(a.name, b.name) || a.name.localeCompare(b.name));
+const unitLabel = (u: string) => (u === "piece" ? "pièce" : u);
+
+/**
+ * The ONLY door to a person's meals and stock. Every query carries the user id; nothing else in the
+ * server may read or write these tables (a test enforces it). Never log what goes through here.
+ */
+export class UserData {
+  constructor(
+    private readonly db: DB,
+    private readonly userId: string,
+    private readonly now: () => number,
+  ) {}
+
+  // ---- Meals ----
+
+  listMeals(): StoredMeal[] {
+    const meals = this.db.prepare("SELECT * FROM meals WHERE user_id = ?").all(this.userId) as Row[];
+    const ings = this.db.prepare("SELECT * FROM meal_ingredients WHERE user_id = ? ORDER BY meal_id, position").all(this.userId) as Row[];
+    const byMeal = new Map<string, Ingredient[]>();
+    for (const i of ings) {
+      const list = byMeal.get(String(i.meal_id)) ?? [];
+      list.push({ name: String(i.name), quantity: Number(i.quantity), unit: i.unit as Ingredient["unit"] });
+      byMeal.set(String(i.meal_id), list);
+    }
+    return byName(
+      meals.map((m) => ({
+        id: String(m.id),
+        name: String(m.name),
+        slots: SLOTS.filter((s) => Number(m[s]) === 1),
+        ingredients: byMeal.get(String(m.id)) ?? [],
+      })),
+    );
+  }
+
+  /** Meals are merged by name: an existing meal is replaced by the pasted one. All or nothing. */
+  importMeals(doc: MealsDoc): MealsImportResult {
+    let created = 0;
+    let updated = 0;
+    tx(this.db, () => {
+      const t = this.now();
+      for (const m of doc.meals) {
+        const key = normName(m.name);
+        const lunch = m.slots.includes("lunch") ? 1 : 0;
+        const dinner = m.slots.includes("dinner") ? 1 : 0;
+        const found = this.db.prepare("SELECT id FROM meals WHERE user_id = ? AND name_key = ?").get(this.userId, key) as { id: string } | undefined;
+        let id: string;
+        if (found) {
+          id = found.id;
+          this.db.prepare("UPDATE meals SET name = ?, lunch = ?, dinner = ?, updated_at = ? WHERE id = ? AND user_id = ?").run(m.name, lunch, dinner, t, id, this.userId);
+          this.db.prepare("DELETE FROM meal_ingredients WHERE meal_id = ? AND user_id = ?").run(id, this.userId);
+          updated++;
+        } else {
+          id = randomUUID();
+          this.db.prepare("INSERT INTO meals (id, user_id, name, name_key, lunch, dinner, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(id, this.userId, m.name, key, lunch, dinner, t, t);
+          created++;
+        }
+        m.ingredients.forEach((ing, position) =>
+          this.db
+            .prepare("INSERT INTO meal_ingredients (user_id, meal_id, position, name, name_key, quantity, unit) VALUES (?, ?, ?, ?, ?, ?, ?)")
+            .run(this.userId, id, position, ing.name, normName(ing.name), round3(ing.quantity), ing.unit),
+        );
+      }
+      const n = this.db.prepare("SELECT COUNT(*) AS n FROM meals WHERE user_id = ?").get(this.userId) as { n: number };
+      if (n.n > MAX_MEALS) throw new HttpError(409, "too_many_meals"); // rolls everything back
+    });
+    return { created, updated, meals: this.listMeals() };
+  }
+
+  deleteMeal(id: string) {
+    const r = this.db.prepare("DELETE FROM meals WHERE id = ? AND user_id = ?").run(id, this.userId);
+    if (Number(r.changes) === 0) throw new HttpError(404, "meal_not_found");
+  }
+
+  // ---- Stock ----
+
+  listStock(): StoredStockItem[] {
+    return byName(
+      (this.db.prepare("SELECT * FROM stock_items WHERE user_id = ?").all(this.userId) as Row[]).map((r) => ({
+        id: String(r.id),
+        name: String(r.name),
+        quantity: Number(r.quantity),
+        unit: r.unit as Ingredient["unit"],
+      })),
+    );
+  }
+
+  private stockRow(key: string): Row | undefined {
+    return this.db.prepare("SELECT * FROM stock_items WHERE user_id = ? AND name_key = ?").get(this.userId, key) as Row | undefined;
+  }
+
+  private insertStock(item: Ingredient) {
+    this.db
+      .prepare("INSERT INTO stock_items (id, user_id, name, name_key, quantity, unit, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(randomUUID(), this.userId, item.name, normName(item.name), round3(item.quantity), item.unit, this.now());
+  }
+
+  private checkStockSize() {
+    const n = this.db.prepare("SELECT COUNT(*) AS n FROM stock_items WHERE user_id = ?").get(this.userId) as { n: number };
+    if (n.n > MAX_STOCK_ITEMS) throw new HttpError(409, "too_many_items");
+  }
+
+  /** `replace` erases the current stock first; `add` sums quantities. All or nothing. */
+  importStock(doc: StockDoc, mode: StockImportMode): StockImportResult {
+    let added = 0;
+    let updated = 0;
+    const skipped: { name: string; reason: string }[] = [];
+    tx(this.db, () => {
+      if (mode === "replace") this.db.prepare("DELETE FROM stock_items WHERE user_id = ?").run(this.userId);
+      for (const item of doc.items) {
+        const row = this.stockRow(normName(item.name));
+        if (!row) {
+          this.insertStock(item);
+          added++;
+        } else if (row.unit !== item.unit) {
+          skipped.push({ name: item.name, reason: `déjà au stock en ${unitLabel(String(row.unit))}, pas en ${unitLabel(item.unit)} (pas de conversion)` });
+        } else if (round3(Number(row.quantity) + item.quantity) > MAX_QUANTITY) {
+          skipped.push({ name: item.name, reason: `le total dépasserait ${MAX_QUANTITY} ${unitLabel(item.unit)}` });
+        } else {
+          this.db.prepare("UPDATE stock_items SET quantity = ?, updated_at = ? WHERE id = ? AND user_id = ?").run(round3(Number(row.quantity) + item.quantity), this.now(), String(row.id), this.userId);
+          updated++;
+        }
+      }
+      this.checkStockSize();
+    });
+    return { added, updated, skipped, items: this.listStock() };
+  }
+
+  /** Adds to a line, or creates it. Another unit for the same ingredient is refused. */
+  addStock(item: Ingredient): StoredStockItem[] {
+    tx(this.db, () => {
+      const row = this.stockRow(normName(item.name));
+      if (!row) this.insertStock(item);
+      else if (row.unit !== item.unit) throw new HttpError(409, "unit_conflict");
+      else if (round3(Number(row.quantity) + item.quantity) > MAX_QUANTITY) throw new HttpError(409, "quantity_too_large");
+      else this.db.prepare("UPDATE stock_items SET quantity = ?, updated_at = ? WHERE id = ? AND user_id = ?").run(round3(Number(row.quantity) + item.quantity), this.now(), String(row.id), this.userId);
+      this.checkStockSize();
+    });
+    return this.listStock();
+  }
+
+  /** Sets a quantity; 0 removes the line. */
+  setStockQuantity(id: string, quantity: number): StoredStockItem[] {
+    const q = round3(quantity);
+    const r =
+      q <= 0
+        ? this.db.prepare("DELETE FROM stock_items WHERE id = ? AND user_id = ?").run(id, this.userId)
+        : this.db.prepare("UPDATE stock_items SET quantity = ?, updated_at = ? WHERE id = ? AND user_id = ?").run(q, this.now(), id, this.userId);
+    if (Number(r.changes) === 0) throw new HttpError(404, "item_not_found");
+    return this.listStock();
+  }
+
+  deleteStock(id: string): StoredStockItem[] {
+    const r = this.db.prepare("DELETE FROM stock_items WHERE id = ? AND user_id = ?").run(id, this.userId);
+    if (Number(r.changes) === 0) throw new HttpError(404, "item_not_found");
+    return this.listStock();
+  }
+}
