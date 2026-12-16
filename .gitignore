@@ -1,0 +1,17 @@
+# User data (meals, stock, accounts) never lives in this repository
+data/
+*.sqlite
+*.sqlite3
+*.db
+*.sqlite-*
+*.db-*
+.env
+.env.*
+!.env.example
+
+node_modules/
+dist/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
