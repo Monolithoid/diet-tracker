@@ -1,7 +1,8 @@
 # Local run only (picked up automatically by `docker compose up --build`):
-# publish the port, and build the local image instead of pulling it.
+# build the local image instead of pulling it, and publish the port.
 services:
   diet-tracker:
+    build: .
     pull_policy: build
     # Local data in ./data (ignored by git), not on the server path.
     volumes:
