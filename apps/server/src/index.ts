@@ -1,10 +1,15 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildApp } from "./app";
+import { readConfig } from "./config";
+import { openDb } from "./db";
 
-const port = Number(process.env.PORT ?? 3000);
-const host = process.env.HOST ?? "127.0.0.1";
-const staticDir = process.env.STATIC_DIR ?? fileURLToPath(new URL("../../web/dist", import.meta.url));
+const cfg = readConfig(process.env);
+mkdirSync(cfg.dataDir, { recursive: true });
+const db = openDb(join(cfg.dataDir, "diet.db"));
+const staticDir = cfg.staticDir ?? fileURLToPath(new URL("../../web/dist", import.meta.url));
 
-const app = await buildApp({ staticDir });
-await app.listen({ port, host });
-console.log(`diet-tracker listening on ${host}:${port}`);
+const { app } = await buildApp({ db, staticDir, trustProxy: cfg.trustProxy, ...cfg.signIn });
+await app.listen({ port: cfg.port, host: cfg.host });
+console.log(`diet-tracker listening on ${cfg.host}:${cfg.port}`);
