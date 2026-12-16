@@ -15,11 +15,11 @@
 #   DATA_DIR   folder of the HOST mounted on /data (the container itself ignores this name), default /opt/diet/data. It must exist and be owned by
 #              PUID:PGID: `mkdir -p /opt/diet/data && chown 1000:1000 /opt/diet/data`
 #   PUID/PGID  owner of that folder, default 1000:1000 (the `node` user of the image)
-# Locally: `docker compose up --build` publishes nothing; use docker-compose.override.yml.
+# No `build:` here on purpose: Coolify builds every service that has one, instead of pulling the
+# image tested and published by the CI. For a local run docker-compose.override.yml adds the build.
 services:
   diet-tracker:
     image: ghcr.io/monolithoid/diet-tracker:${IMAGE_TAG:-latest}
-    build: .
     pull_policy: always
     restart: unless-stopped
     user: "${PUID:-1000}:${PGID:-1000}"
