@@ -75,6 +75,19 @@ CREATE TABLE stock_items (
   UNIQUE (user_id, name_key)
 );
 `,
+  // 3: what was cooked and when (rotation, history). Names are copied: the log outlives a deleted meal.
+  `
+CREATE TABLE meal_log (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  meal_name TEXT NOT NULL,
+  name_key TEXT NOT NULL,
+  slot TEXT NOT NULL CHECK (slot IN ('lunch', 'dinner')),
+  day TEXT NOT NULL,
+  done_at INTEGER NOT NULL
+);
+CREATE INDEX meal_log_user_meal ON meal_log(user_id, name_key, day);
+`,
 ];
 
 export function openDb(path: string): DB {

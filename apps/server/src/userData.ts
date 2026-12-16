@@ -3,7 +3,10 @@ import {
   normName,
   SLOTS,
   type Ingredient,
+  type DoneResponse,
+  type Missing,
   type MealsDoc,
+  type Slot,
   type MealsImportResult,
   type StockDoc,
   type StockImportResult,
@@ -96,6 +99,50 @@ export class UserData {
   deleteMeal(id: string) {
     const r = this.db.prepare("DELETE FROM meals WHERE id = ? AND user_id = ?").run(id, this.userId);
     if (Number(r.changes) === 0) throw new HttpError(404, "meal_not_found");
+  }
+
+  // ---- Journal ----
+
+  /**
+   * Last day each meal was marked done up to `today`, keyed by normalised name. Days after `today` (a wrong
+   * clock) are ignored, otherwise they would hide every later "done" from the rotation.
+   */
+  lastDone(today: string): Record<string, string> {
+    const rows = this.db.prepare("SELECT name_key, MAX(day) AS day FROM meal_log WHERE user_id = ? AND day <= ? GROUP BY name_key").all(this.userId, today) as Row[];
+    return Object.fromEntries(rows.map((r) => [String(r.name_key), String(r.day)]));
+  }
+
+  /**
+   * "Done": takes the ingredients out of the stock and writes the journal. It never refuses: an ingredient
+   * that is absent, in another unit or not enough is reported back (in red) and the stock goes down to 0 at
+   * the lowest. One transaction.
+   */
+  markDone(mealId: string, slot: Slot, day: string): DoneResponse {
+    const missing: Missing[] = [];
+    tx(this.db, () => {
+      const meal = this.db.prepare("SELECT id, name, name_key FROM meals WHERE id = ? AND user_id = ?").get(mealId, this.userId) as Row | undefined;
+      if (!meal) throw new HttpError(404, "meal_not_found");
+      const ings = this.db.prepare("SELECT name, name_key, quantity, unit FROM meal_ingredients WHERE meal_id = ? AND user_id = ? ORDER BY position").all(mealId, this.userId) as Row[];
+      for (const i of ings) {
+        const need = Number(i.quantity);
+        const unit = i.unit as Ingredient["unit"];
+        const row = this.stockRow(String(i.name_key));
+        if (!row) {
+          missing.push({ name: String(i.name), quantity: need, unit, kind: "absent" });
+        } else if (row.unit !== unit) {
+          missing.push({ name: String(i.name), quantity: need, unit, kind: "unit", stockUnit: row.unit as Ingredient["unit"] });
+        } else {
+          const left = round3(Number(row.quantity) - need);
+          if (left < 0) missing.push({ name: String(i.name), quantity: round3(-left), unit, kind: "short" });
+          if (left <= 0) this.db.prepare("DELETE FROM stock_items WHERE id = ? AND user_id = ?").run(String(row.id), this.userId);
+          else this.db.prepare("UPDATE stock_items SET quantity = ?, updated_at = ? WHERE id = ? AND user_id = ?").run(left, this.now(), String(row.id), this.userId);
+        }
+      }
+      this.db
+        .prepare("INSERT INTO meal_log (id, user_id, meal_name, name_key, slot, day, done_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+        .run(randomUUID(), this.userId, String(meal.name), String(meal.name_key), slot, day, this.now());
+    });
+    return { missing };
   }
 
   // ---- Stock ----

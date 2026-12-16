@@ -1,4 +1,4 @@
-import type { AdminUser, Ingredient, MealsDoc, MealsImportResult, Me, StockDoc, StockImportMode, StockImportResult, StoredMeal, StoredStockItem } from "@diet/shared";
+import type { AdminUser, DoneResponse, Ingredient, Slot, SuggestionResponse, MealsDoc, MealsImportResult, Me, StockDoc, StockImportMode, StockImportResult, StoredMeal, StoredStockItem } from "@diet/shared";
 
 export class ApiError extends Error {
   constructor(
@@ -50,3 +50,6 @@ export const importStock = (doc: StockDoc, mode: StockImportMode) => call<StockI
 export const addStock = (item: Ingredient) => call<Items>("POST", "/api/stock", item);
 export const setStockQuantity = (id: string, quantity: number) => call<Items>("PATCH", `/api/stock/${encodeURIComponent(id)}`, { quantity });
 export const deleteStock = (id: string) => call<Items>("DELETE", `/api/stock/${encodeURIComponent(id)}`);
+
+export const getSuggestion = (slot: Slot, day: string) => call<SuggestionResponse>("GET", `/api/suggestion?slot=${slot}&day=${day}`);
+export const markDone = (id: string, slot: Slot, day: string) => call<DoneResponse>("POST", `/api/meals/${encodeURIComponent(id)}/done`, { slot, day });

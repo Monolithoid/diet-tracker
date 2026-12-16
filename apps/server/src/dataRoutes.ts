@@ -1,6 +1,10 @@
 import {
   addStockBodySchema,
+  doneBodySchema,
   formatIssue,
+  suggest,
+  suggestionQuerySchema,
+  type SuggestionResponse,
   importMealsBodySchema,
   importStockBodySchema,
   patchStockBodySchema,
@@ -44,6 +48,18 @@ export function registerDataRoutes(app: FastifyInstance, db: DB, now: () => numb
     const d = data(req);
     d.deleteMeal(req.params.id);
     return { meals: d.listMeals() };
+  });
+
+  /** The meals for a slot, best first (rules in `planner.ts`). The browser sends its own slot and day. */
+  app.get("/api/suggestion", async (req): Promise<SuggestionResponse> => {
+    const q = parse(suggestionQuerySchema, req.query);
+    const d = data(req);
+    return { slot: q.slot, day: q.day, candidates: suggest({ meals: d.listMeals(), stock: d.listStock(), slot: q.slot, day: q.day, lastDone: d.lastDone(q.day) }) };
+  });
+
+  app.post<{ Params: { id: string } }>("/api/meals/:id/done", async (req) => {
+    const body = parse(doneBodySchema, req.body);
+    return data(req).markDone(req.params.id, body.slot, body.day);
   });
 
   app.get("/api/stock", async (req) => ({ items: data(req).listStock() }));

@@ -79,3 +79,7 @@ tr.off { opacity: .55; }
 td input[type=number] { width: 7rem; margin: 0; }
 
 .lack { color: var(--bad); }
+
+.suggest { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 1rem; margin-bottom: 1.5rem; }
+.suggest h2, h2 { margin-top: 0; }
+.lack-list { padding-left: 1.2rem; }

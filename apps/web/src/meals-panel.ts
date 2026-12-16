@@ -1,20 +1,13 @@
-import { normName, type Ingredient, type StoredMeal, type StoredStockItem } from "@diet/shared";
+import { missingFor, type StoredMeal, type StoredStockItem } from "@diet/shared";
 import { deleteMeal, getMeals, getStock } from "./api";
 import { el } from "./dom";
-import { copyButtons, errorText, qty, SLOT_FR, UNIT_FR } from "./shared-ui";
+import { mountSuggestPanel } from "./suggest-panel";
+import { copyButtons, errorText, lackText, qty, SLOT_FR } from "./shared-ui";
 
 export function mountMealsPanel(root: HTMLElement) {
   let meals: StoredMeal[] = [];
   let stock: StoredStockItem[] = [];
 
-  /** Information only: a shortage is shown in red but never forbids anything (the starting stock is never exact). */
-  const shortage = (i: Ingredient): string | null => {
-    const have = stock.find((s) => normName(s.name) === normName(i.name));
-    if (!have) return "pas au stock";
-    if (have.unit !== i.unit) return `au stock en ${UNIT_FR[have.unit]}, pas en ${UNIT_FR[i.unit]}`;
-    const missing = Math.round((i.quantity - have.quantity) * 1000) / 1000;
-    return missing > 0 ? `il manque ${missing} ${UNIT_FR[i.unit]}` : null;
-  };
   const message = el("p", { class: "status bad", role: "alert" });
   const list = el("div");
   const copy = el("div");
@@ -60,8 +53,8 @@ export function mountMealsPanel(root: HTMLElement) {
               "ul",
               {},
               ...m.ingredients.map((i) => {
-                const lack = shortage(i);
-                return el("li", { class: lack ? "lack" : "" }, `${qty(i)} ${i.name}`, lack ? ` (${lack})` : null);
+                const lack = missingFor({ ingredients: [i] }, stock)[0];
+                return el("li", { class: lack ? "lack" : "" }, `${qty(i)} ${i.name}`, lack ? ` (${lackText(lack)})` : null);
               }),
             ),
             remove,
@@ -72,13 +65,18 @@ export function mountMealsPanel(root: HTMLElement) {
     copy.replaceChildren(copyButtons("meals", () => meals));
   };
 
-  root.append(el("h1", {}, "Repas"), el("p", { class: "note" }, "Tes repas enregistrés. En rouge : ce qui manque au stock (information seulement, rien n'est interdit)."), message, list, copy);
-  Promise.all([getMeals(), getStock()]).then(
-    ([m, st]) => {
-      meals = m.meals;
-      stock = st.items;
-      render();
-    },
-    (e) => (message.textContent = errorText(e)),
-  );
+  const suggestBox = el("div");
+  const listTitle = el("h2", {}, "Tous mes repas");
+  root.append(el("h1", {}, "Repas"), suggestBox, listTitle, el("p", { class: "note" }, "Tes repas enregistrés. En rouge : ce qui manque au stock (information seulement, rien n'est interdit)."), message, list, copy);
+  const refresh = () =>
+    Promise.all([getMeals(), getStock()]).then(
+      ([m, st]) => {
+        meals = m.meals;
+        stock = st.items;
+        render();
+      },
+      (e) => (message.textContent = errorText(e)),
+    );
+  mountSuggestPanel(suggestBox, () => void refresh());
+  void refresh();
 }
