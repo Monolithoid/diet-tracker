@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { ingredientSchema, mealSchema } from "./core";
+import { ingredientSchema, mealSchema, SLOTS } from "./core";
+import { isDay } from "./planner";
 
 /** Exchanges between the web app and the server for accounts. Account fields only: never meals or stock. */
 export const roleSchema = z.enum(["admin", "user"]);
@@ -62,3 +63,9 @@ export interface StockImportResult {
   skipped: { name: string; reason: string }[];
   items: StoredStockItem[];
 }
+
+// ---- Suggestion and "done" ----
+
+const daySchema = z.string().refine(isDay, "date invalide");
+export const suggestionQuerySchema = z.strictObject({ slot: z.enum(SLOTS), day: daySchema });
+export const doneBodySchema = z.strictObject({ slot: z.enum(SLOTS), day: daySchema });

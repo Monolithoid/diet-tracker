@@ -255,3 +255,126 @@ describe("review fixes", () => {
     expect(r.items[0].quantity).toBe(2);
   });
 });
+
+describe("suggestion and done", () => {
+  const DAY = "2026-12-16";
+  const setup = async () => {
+    const ctx = await people();
+    const imp = (await send(ctx, ctx.alice, "POST", "/api/meals/import", { doc: {
+      format: "diet-tracker/meals@1",
+      meals: [
+        { name: "Riz au lait", slots: ["lunch"], ingredients: [{ name: "riz", quantity: 80, unit: "g" }, { name: "lait", quantity: 300, unit: "ml" }] },
+        { name: "Omelette", slots: ["lunch", "dinner"], ingredients: [{ name: "œuf", quantity: 3, unit: "piece" }, { name: "sel", quantity: 1, unit: "g" }] },
+      ],
+    } })).json() as Json;
+    await send(ctx, ctx.alice, "POST", "/api/stock/import", { doc: stock([["riz", 500, "g"], ["lait", 200, "ml"], ["œuf", 2, "piece"]]), mode: "replace" });
+    const id = (n: string) => imp.meals.find((m: Json) => m.name === n).id as string;
+    const suggestion = async (cookie = ctx.alice, slot = "lunch", day = DAY) => (await send(ctx, cookie, "GET", `/api/suggestion?slot=${slot}&day=${day}`)).json() as Json;
+    const done = (cookie: string, mealId: string, slot = "lunch", day = DAY) => send(ctx, cookie, "POST", `/api/meals/${mealId}/done`, { slot, day });
+    const stockOf = async (cookie = ctx.alice) => Object.fromEntries((((await send(ctx, cookie, "GET", "/api/stock")).json() as Json).items as Json[]).map((i) => [i.name, i.quantity]));
+    return { ...ctx, id, suggestion, done, stockOf };
+  };
+
+  it("needs a session and a valid slot and day", async () => {
+    const t = await setup();
+    expect((await t.app.inject({ method: "GET", url: `/api/suggestion?slot=lunch&day=${DAY}` })).statusCode).toBe(401);
+    expect((await t.app.inject({ method: "POST", url: `/api/meals/x/done`, payload: {} } as never)).statusCode).toBe(401);
+    for (const q of ["", "slot=lunch", `day=${DAY}`, `slot=brunch&day=${DAY}`, "slot=lunch&day=2026-02-30", "slot=lunch&day=hier", `slot=lunch&day=${DAY}&x=1`])
+      expect((await send(t, t.alice, "GET", `/api/suggestion?${q}`)).statusCode, q).toBe(400);
+    expect((await t.done(t.alice, t.id("Omelette"), "lunch", "2026-13-01")).statusCode).toBe(400);
+    expect((await t.done(t.alice, t.id("Omelette"), "tea")).statusCode).toBe(400);
+  });
+
+  it("proposes the feasible meal first and reports what is missing for the other", async () => {
+    const t = await setup();
+    const s = await t.suggestion();
+    expect(s.candidates.map((c: Json) => [c.meal.name, c.feasible])).toEqual([["Riz au lait", false], ["Omelette", false]]); // 1 ingredient short, then 2
+    const lait = s.candidates[0];
+    expect(lait.missing).toEqual([{ name: "lait", quantity: 100, unit: "ml", kind: "short" }]);
+    expect((await t.suggestion(t.alice, "dinner")).candidates.map((c: Json) => c.meal.name)).toEqual(["Omelette"]);
+  });
+
+  it("'done' takes the ingredients out of the stock", async () => {
+    const t = await setup();
+    await send(t, t.alice, "POST", "/api/stock", { name: "lait", quantity: 800, unit: "ml" }); // now 1000
+    const r = await t.done(t.alice, t.id("Riz au lait"));
+    expect([r.statusCode, r.json()]).toEqual([200, { missing: [] }]);
+    expect(await t.stockOf()).toEqual({ riz: 420, lait: 700, "œuf": 2 });
+  });
+
+  it("'done' never refuses: it floors at zero, drops empty lines and reports every shortage", async () => {
+    const t = await setup();
+    const r = await t.done(t.alice, t.id("Omelette"), "dinner");
+    expect(r.statusCode).toBe(200);
+    expect((r.json() as Json).missing).toEqual([
+      { name: "œuf", quantity: 1, unit: "piece", kind: "short" },
+      { name: "sel", quantity: 1, unit: "g", kind: "absent" },
+    ]);
+    expect(await t.stockOf()).toEqual({ riz: 500, lait: 200 }); // œuf at 0 is gone, nothing negative
+  });
+
+  it("'done' works with an empty stock and with another unit, which is left alone", async () => {
+    const t = await setup();
+    await send(t, t.alice, "POST", "/api/stock/import", { doc: stock([["œuf", 100, "g"]]), mode: "replace" });
+    const r = (await (await t.done(t.alice, t.id("Omelette"))).json()) as Json;
+    expect(r.missing[0]).toEqual({ name: "œuf", quantity: 3, unit: "piece", kind: "unit", stockUnit: "g" });
+    expect(await t.stockOf()).toEqual({ "œuf": 100 });
+    await send(t, t.alice, "POST", "/api/stock/import", { doc: stock([]), mode: "replace" });
+    expect((await t.done(t.alice, t.id("Riz au lait"))).statusCode).toBe(200);
+  });
+
+  it("is a single transaction: nothing is half done", async () => {
+    const t = await setup();
+    t.db.exec("DROP TABLE meal_log"); // makes the last step fail
+    const before = await t.stockOf();
+    expect((await t.done(t.alice, t.id("Riz au lait"))).statusCode).toBe(500);
+    expect(await t.stockOf()).toEqual(before);
+  });
+
+  it("remembers what was done: the meal goes behind, and comes back after 3 days", async () => {
+    const t = await setup();
+    await send(t, t.alice, "POST", "/api/stock/import", { doc: stock([["riz", 500, "g"], ["lait", 1000, "ml"], ["œuf", 6, "piece"], ["sel", 5, "g"]]), mode: "replace" });
+    expect((await t.suggestion()).candidates.map((c: Json) => c.meal.name)).toEqual(["Omelette", "Riz au lait"]);
+    await t.done(t.alice, t.id("Omelette"));
+    const after = await t.suggestion();
+    expect(after.candidates.map((c: Json) => [c.meal.name, c.recent])).toEqual([["Riz au lait", false], ["Omelette", true]]);
+    expect(after.candidates[1].lastDone).toBe(DAY);
+    expect((await t.suggestion(t.alice, "lunch", "2026-12-18")).candidates[1].recent).toBe(true);
+    expect((await t.suggestion(t.alice, "lunch", "2026-12-19")).candidates.map((c: Json) => c.recent)).toEqual([false, false]);
+  });
+
+  it("ignores a journal day in the future, so a wrong clock cannot switch the rotation off", async () => {
+    const t = await setup();
+    await t.done(t.alice, t.id("Omelette"), "lunch", "2099-01-01");
+    await t.done(t.alice, t.id("Omelette"), "lunch", DAY);
+    const c = (await t.suggestion()).candidates.find((x: Json) => x.meal.name === "Omelette");
+    expect([c.recent, c.lastDone]).toEqual([true, DAY]);
+  });
+
+  it("keeps the history when a meal is deleted or imported again", async () => {
+    const t = await setup();
+    await t.done(t.alice, t.id("Omelette"));
+    await send(t, t.alice, "DELETE", `/api/meals/${t.id("Omelette")}`);
+    await send(t, t.alice, "POST", "/api/meals/import", { doc: meals(["omelette"], ["lunch"]) });
+    expect((await t.suggestion()).candidates.find((c: Json) => c.meal.name === "omelette").recent).toBe(true);
+  });
+
+  it("A's meals, stock and journal are out of B's reach", async () => {
+    const t = await setup();
+    const r = await t.done(t.bob, t.id("Omelette"));
+    expect([r.statusCode, r.json()]).toEqual([404, { error: "meal_not_found" }]);
+    expect(await t.stockOf()).toEqual({ riz: 500, lait: 200, "œuf": 2 }); // untouched
+    expect((await t.suggestion(t.bob)).candidates).toEqual([]);
+    await t.done(t.alice, t.id("Omelette"));
+    await send(t, t.bob, "POST", "/api/meals/import", { doc: meals(["Omelette"], ["lunch"]) });
+    expect((await t.suggestion(t.bob)).candidates[0].lastDone).toBeNull(); // A's journal does not count for B
+  });
+
+  it("deleting an account erases its journal", async () => {
+    const t = await setup();
+    await t.done(t.alice, t.id("Omelette"));
+    expect((t.db.prepare("SELECT COUNT(*) AS n FROM meal_log").get() as { n: number }).n).toBe(1);
+    await send(t, t.alice, "DELETE", "/api/me", { confirm: "alice@example.test" });
+    expect((t.db.prepare("SELECT COUNT(*) AS n FROM meal_log").get() as { n: number }).n).toBe(0);
+  });
+});

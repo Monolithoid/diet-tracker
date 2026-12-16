@@ -1,4 +1,4 @@
-import { MEALS_FORMAT, STOCK_FORMAT, toJson, toMarkdown, type Ingredient, type StoredMeal, type StoredStockItem } from "@diet/shared";
+import { MEALS_FORMAT, type Missing, STOCK_FORMAT, toJson, toMarkdown, type Ingredient, type StoredMeal, type StoredStockItem } from "@diet/shared";
 import { ApiError } from "./api";
 import { el } from "./dom";
 
@@ -43,4 +43,17 @@ export function copyButtons(what: "meals" | "stock", get: () => StoredMeal[] | S
   json.onclick = () => void copy(toJson(doc()), json);
   md.onclick = () => void copy(toMarkdown(doc()), md);
   return el("p", { class: "actions" }, json, md);
+}
+
+/** "il manque 30 g", "pas au stock"…: information only, never a ban. */
+export function lackText(m: Missing): string {
+  if (m.kind === "absent") return "pas au stock";
+  if (m.kind === "unit") return `au stock en ${UNIT_FR[m.stockUnit ?? m.unit]}, pas en ${UNIT_FR[m.unit]}`;
+  return `il manque ${m.quantity} ${UNIT_FR[m.unit]}`;
+}
+
+/** Today as YYYY-MM-DD in the browser's time zone, and the slot for the current hour. */
+export function nowDay(d = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
