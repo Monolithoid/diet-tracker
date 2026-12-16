@@ -1,0 +1,7 @@
+# Local run only (picked up automatically by `docker compose up --build`):
+# publish the port, and build the local image instead of pulling it.
+services:
+  diet-tracker:
+    pull_policy: build
+    ports:
+      - "3000:3000"

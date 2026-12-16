@@ -1,6 +1,15 @@
+# Deployed by Coolify ("Docker Compose" build pack): the image is built by GitHub Actions
+# (.github/workflows/ci.yml) and published on GHCR. Coolify routes its domain to port 3000.
+# Variables (optional): IMAGE_TAG, default latest (pin sha-<commit> to roll back).
+# Locally: `docker compose up --build` publishes nothing; use docker-compose.override.yml.
 services:
   diet-tracker:
+    image: ghcr.io/monolithoid/diet-tracker:${IMAGE_TAG:-latest}
     build: .
-    ports:
-      - "3000:3000"
+    pull_policy: always
     restart: unless-stopped
+    environment:
+      # Coolify generates the domain and routes it to port 3000.
+      - SERVICE_FQDN_DIETTRACKER_3000
+    expose:
+      - "3000"

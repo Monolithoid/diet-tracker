@@ -33,11 +33,19 @@ npm test            # unit tests (shared, server)
 npm run typecheck
 npm run build       # builds apps/web/dist
 npm run dev         # server on :3000, web on :5173 (proxied)
-docker compose up   # one container on :3000
+docker compose up --build   # one container on :3000 (builds locally)
 ```
 
 Layout: `packages/shared` (zod schemas, parsers, specification text), `apps/server` (Fastify),
 `apps/web` (Vite + TypeScript, no framework). `scripts/check-no-sensitive.sh` blocks data files and secrets.
+
+## Deploy (Coolify)
+
+GitHub Actions builds the image and publishes it on GHCR (`ghcr.io/monolithoid/diet-tracker`, tags
+`latest` and `sha-<commit>`) on every push to `main`. In Coolify use the **Docker Compose** build
+pack on `docker-compose.yml`; the container listens on port 3000 and needs no volume or secret yet.
+If the package is private, give Coolify a registry token with the `read:packages` scope, or make the
+package public in GitHub (Packages settings).
 
 ## License
 
