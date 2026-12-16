@@ -1,6 +1,10 @@
 # Deployed by Coolify ("Docker Compose" build pack): the image is built by GitHub Actions
 # (.github/workflows/ci.yml) and published on GHCR. Coolify routes its domain to port 3000.
-# Variables (optional): IMAGE_TAG, default latest (pin sha-<commit> to roll back).
+# Variables (all optional):
+#   IMAGE_TAG  default latest (pin sha-<commit> to roll back)
+#   DATA_DIR   host folder mounted on /data, default /opt/diet/data. It must exist and be owned by
+#              PUID:PGID: `mkdir -p /opt/diet/data && chown 1000:1000 /opt/diet/data`
+#   PUID/PGID  owner of that folder, default 1000:1000 (the `node` user of the image)
 # Locally: `docker compose up --build` publishes nothing; use docker-compose.override.yml.
 services:
   diet-tracker:
@@ -8,8 +12,11 @@ services:
     build: .
     pull_policy: always
     restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}"
     environment:
       # Coolify generates the domain and routes it to port 3000.
       - SERVICE_FQDN_DIETTRACKER_3000
     expose:
       - "3000"
+    volumes:
+      - ${DATA_DIR:-/opt/diet/data}:/data

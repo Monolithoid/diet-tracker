@@ -26,7 +26,8 @@ FROM node:26-slim
 ENV NODE_ENV=production \
     PORT=3000 \
     HOST=0.0.0.0 \
-    STATIC_DIR=/app/apps/web/dist
+    STATIC_DIR=/app/apps/web/dist \
+    DATA_DIR=/data
 WORKDIR /app
 COPY --from=deps /app/node_modules node_modules
 COPY package.json ./
@@ -34,6 +35,9 @@ COPY packages/shared packages/shared
 COPY apps/server/package.json apps/server/
 COPY apps/server/src apps/server/src
 COPY --from=build /app/apps/web/dist apps/web/dist
+# User data lives on a volume; the node user (not root) owns the empty default folder.
+RUN mkdir -p /data && chown node:node /data
+VOLUME /data
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \

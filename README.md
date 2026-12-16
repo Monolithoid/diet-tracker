@@ -43,7 +43,9 @@ Layout: `packages/shared` (zod schemas, parsers, specification text), `apps/serv
 
 GitHub Actions builds the image and publishes it on GHCR (`ghcr.io/monolithoid/diet-tracker`, tags
 `latest` and `sha-<commit>`) on every push to `main`. In Coolify use the **Docker Compose** build
-pack on `docker-compose.yml`; the container listens on port 3000 and needs no volume or secret yet.
+pack on `docker-compose.yml`; the container listens on port 3000. User data goes on a persistent folder of the host, mounted on `/data`
+(`DATA_DIR`, default `/opt/diet/data`): create it before the first deploy with
+`mkdir -p /opt/diet/data && chown 1000:1000 /opt/diet/data`. Nothing is written there yet.
 If the package is private, give Coolify a registry token with the `read:packages` scope, or make the
 package public in GitHub (Packages settings).
 

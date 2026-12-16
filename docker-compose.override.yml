@@ -3,5 +3,8 @@
 services:
   diet-tracker:
     pull_policy: build
+    # Local data in ./data (ignored by git), not on the server path.
+    volumes:
+      - ./data:/data
     ports:
       - "3000:3000"
