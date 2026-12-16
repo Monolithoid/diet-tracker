@@ -8,8 +8,9 @@ Three tabs: **Meals** (lunch or dinner depending on the time of day), **Stock**,
 which an AI assistant can produce after asking you a few questions. A public page
 describes that format so any assistant can read it.
 
-**Status:** early stage. Available now: the import formats (JSON and Markdown), a paste-and-preview
-page, and the public format page. No accounts or storage yet.
+**Status:** early stage. Available now: sign-in with Google (guest list), an administration page
+(accounts and activity only), the import formats (JSON and Markdown) with a paste-and-preview page,
+and the public format page. Meals and stock are not stored yet.
 
 Meal suggestions are general ideas, not medical or nutritional advice.
 
@@ -32,20 +33,33 @@ npm install
 npm test            # unit tests (shared, server)
 npm run typecheck
 npm run build       # builds apps/web/dist
-npm run dev         # server on :3000, web on :5173 (proxied)
-docker compose up --build   # one container on :3000 (builds locally)
+npm run dev         # server on :3000, web on :5173 (proxied); signs in a fictitious admin, no Google needed
+cp .env.example .env   # then fill it; docker compose up --build   # one container on :3000
 ```
 
 Layout: `packages/shared` (zod schemas, parsers, specification text), `apps/server` (Fastify),
 `apps/web` (Vite + TypeScript, no framework). `scripts/check-no-sensitive.sh` blocks data files and secrets.
 
+## Accounts and data
+
+- Sign-in with Google (authorization code + PKCE). Only e-mail addresses on the **guest list** can sign in:
+  the administrator (`ADMIN_EMAIL`) invites people from the Administration page.
+- Session cookies are `HttpOnly`, `SameSite=Lax`, and `__Host-` prefixed over https (a sibling subdomain cannot plant them).
+- The administrator sees accounts and activity only, never anyone's meals or stock.
+- Everyone can erase their own account and all their data.
+- Data lives in a SQLite file, `diet.db`, in `DATA_DIR` (`/data` in the container).
+  Every table holding a person's data must reference `users(id) ON DELETE CASCADE` (a test checks it).
+
 ## Deploy (Coolify)
 
 GitHub Actions builds the image and publishes it on GHCR (`ghcr.io/monolithoid/diet-tracker`, tags
 `latest` and `sha-<commit>`) on every push to `main`. In Coolify use the **Docker Compose** build
-pack on `docker-compose.yml`; the container listens on port 3000. User data goes on a persistent folder of the host, mounted on `/data`
+pack on `docker-compose.yml`; the container listens on port 3000. Set the variables listed at the top
+of that file (`PUBLIC_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `ADMIN_EMAIL`, `TRUST_PROXY=1`) and add
+`<PUBLIC_URL>/auth/callback` to the authorised redirect URIs of the Google client. Without them the server
+refuses to start. User data goes on a persistent folder of the host, mounted on `/data`
 (`DATA_DIR`, default `/opt/diet/data`): create it before the first deploy with
-`mkdir -p /opt/diet/data && chown 1000:1000 /opt/diet/data`. Nothing is written there yet.
+`mkdir -p /opt/diet/data && chown 1000:1000 /opt/diet/data`. The database is created there.
 If the package is private, give Coolify a registry token with the `read:packages` scope, or make the
 package public in GitHub (Packages settings).
 
