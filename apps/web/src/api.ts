@@ -1,9 +1,11 @@
-import type { AdminUser, Me } from "@diet/shared";
+import type { AdminUser, Ingredient, MealsDoc, MealsImportResult, Me, StockDoc, StockImportMode, StockImportResult, StoredMeal, StoredStockItem } from "@diet/shared";
 
 export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
+    /** For `invalid_document`: one line per problem found in what was sent. */
+    readonly detail?: unknown,
   ) {
     super(code);
   }
@@ -15,8 +17,8 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
     ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
   });
   if (res.status === 204) return undefined as T;
-  const data = (await res.json().catch(() => ({}))) as { error?: string } & T;
-  if (!res.ok) throw new ApiError(res.status, data.error ?? "error");
+  const data = (await res.json().catch(() => ({}))) as { error?: string; detail?: unknown } & T;
+  if (!res.ok) throw new ApiError(res.status, data.error ?? "error", data.detail);
   return data;
 }
 
@@ -37,3 +39,14 @@ export const patchUser = (id: string, patch: { active?: boolean; role?: "admin" 
 export const removeInvitation = (id: string) => call<Users>("DELETE", `/api/admin/users/${encodeURIComponent(id)}`);
 export const logout = () => call<void>("POST", "/auth/logout");
 export const deleteMe = (confirm: string) => call<void>("DELETE", "/api/me", { confirm });
+
+export const getMeals = () => call<{ meals: StoredMeal[] }>("GET", "/api/meals");
+export const importMeals = (doc: MealsDoc) => call<MealsImportResult>("POST", "/api/meals/import", { doc });
+export const deleteMeal = (id: string) => call<{ meals: StoredMeal[] }>("DELETE", `/api/meals/${encodeURIComponent(id)}`);
+
+type Items = { items: StoredStockItem[] };
+export const getStock = () => call<Items>("GET", "/api/stock");
+export const importStock = (doc: StockDoc, mode: StockImportMode) => call<StockImportResult>("POST", "/api/stock/import", { doc, mode });
+export const addStock = (item: Ingredient) => call<Items>("POST", "/api/stock", item);
+export const setStockQuantity = (id: string, quantity: number) => call<Items>("PATCH", `/api/stock/${encodeURIComponent(id)}`, { quantity });
+export const deleteStock = (id: string) => call<Items>("DELETE", `/api/stock/${encodeURIComponent(id)}`);

@@ -5,6 +5,7 @@ import { existsSync } from "node:fs";
 import { deleteMeSchema, inviteSchema, userPatchSchema } from "@diet/shared";
 import type { ZodType } from "zod";
 import { registerAuth, type Auth, type AuthConfig } from "./auth";
+import { registerDataRoutes } from "./dataRoutes";
 import type { DB } from "./db";
 import { registerPublicFormat } from "./publicFormat";
 import { HttpError, Service, type User } from "./service";
@@ -52,7 +53,7 @@ export async function buildApp(opts: AppOptions) {
   });
 
   app.setErrorHandler((err, _req, reply) => {
-    if (err instanceof HttpError) return reply.status(err.status).send({ error: err.code });
+    if (err instanceof HttpError) return reply.status(err.status).send({ error: err.code, ...(err.detail === undefined ? {} : { detail: err.detail }) });
     const status = (err as { statusCode?: number }).statusCode;
     if (typeof status === "number" && status >= 400 && status < 500) return reply.status(status).send({ error: "bad_request" });
     // The cause is for the operator's log (never request bodies or meals); nothing of it leaves the server.
@@ -119,6 +120,8 @@ export async function buildApp(opts: AppOptions) {
     service.deleteInvitation(actor.id, req.params.id);
     return { users: service.listUsers() };
   });
+
+  registerDataRoutes(app, opts.db, opts.now ?? Date.now, me);
 
   if (opts.staticDir && existsSync(opts.staticDir)) {
     await app.register(fastifyStatic, { root: opts.staticDir });

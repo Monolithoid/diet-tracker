@@ -1,0 +1,74 @@
+import { UNITS, type StoredStockItem, type Unit } from "@diet/shared";
+import { addStock, deleteStock, getStock, setStockQuantity } from "./api";
+import { el } from "./dom";
+import { copyButtons, errorText, UNIT_FR } from "./shared-ui";
+
+export function mountStockPanel(root: HTMLElement) {
+  let items: StoredStockItem[] = [];
+  const message = el("p", { class: "status bad", role: "alert" });
+  const list = el("div", { class: "table-wrap" });
+  const copy = el("div");
+
+  const run = async (action: () => Promise<{ items: StoredStockItem[] }>) => {
+    message.textContent = "";
+    try {
+      items = (await action()).items;
+      render();
+    } catch (e) {
+      message.textContent = errorText(e);
+      render();
+    }
+  };
+
+  const render = () => {
+    if (!items.length) {
+      list.replaceChildren(el("p", { class: "note" }, "Ton stock est vide. Importe-le depuis l'onglet ", el("a", { href: "#import" }, "Importer"), ", ou ajoute des articles ci-dessous."));
+      copy.replaceChildren();
+      return;
+    }
+    const rows = items.map((i) => {
+      const input = el("input", { type: "number", min: "0", step: "any", value: String(i.quantity), ariaLabel: `Quantité de ${i.name}` });
+      input.onchange = () => {
+        // An empty or invalid field must never mean "0" (which removes the line): put the old value back.
+        if (input.value.trim() === "" || !input.checkValidity()) {
+          input.value = String(i.quantity);
+          return;
+        }
+        void run(() => setStockQuantity(i.id, Number(input.value)));
+      };
+      const remove = el("button", { type: "button", class: "ghost" }, "Retirer");
+      remove.onclick = () => void run(() => deleteStock(i.id));
+      return el("tr", {}, el("td", {}, i.name), el("td", {}, input), el("td", {}, UNIT_FR[i.unit]), el("td", { class: "row-actions" }, remove));
+    });
+    list.replaceChildren(el("table", {}, el("thead", {}, el("tr", {}, ...["Article", "Quantité", "Unité", ""].map((h) => el("th", {}, h)))), el("tbody", {}, ...rows)));
+    copy.replaceChildren(copyButtons("stock", () => items));
+  };
+
+  const name = el("input", { type: "text", required: true, maxLength: 80, placeholder: "article (ex. riz)", ariaLabel: "Nom de l'article", autocomplete: "off" });
+  const quantity = el("input", { type: "number", required: true, min: "0.001", step: "any", placeholder: "quantité", ariaLabel: "Quantité à ajouter" });
+  const unit = el("select", { ariaLabel: "Unité" }, ...UNITS.map((u) => el("option", { value: u }, UNIT_FR[u])));
+  const submit = el("button", { type: "submit" }, "Ajouter");
+  const form = el("form", { class: "invite" }, name, quantity, unit, submit);
+  form.onsubmit = (ev) => {
+    ev.preventDefault();
+    if (submit.disabled) return;
+    submit.disabled = true;
+    void run(() => addStock({ name: name.value.trim(), quantity: Number(quantity.value), unit: unit.value as Unit })).then(() => {
+      submit.disabled = false;
+      if (!message.textContent) {
+        name.value = "";
+        quantity.value = "";
+      }
+    });
+  };
+
+  root.append(
+    el("h1", {}, "Stock"),
+    el("p", { class: "note" }, "Ce que tu as. Mettre 0 retire l'article. Ajouter un article déjà présent additionne les quantités."),
+    form,
+    message,
+    list,
+    copy,
+  );
+  void run(getStock);
+}

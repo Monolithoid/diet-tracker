@@ -1,0 +1,68 @@
+import {
+  addStockBodySchema,
+  formatIssue,
+  importMealsBodySchema,
+  importStockBodySchema,
+  patchStockBodySchema,
+  validateMealsDoc,
+  validateStockDoc,
+  type FormatIssue,
+} from "@diet/shared";
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { ZodType } from "zod";
+import type { DB } from "./db";
+import { HttpError, type User } from "./service";
+import { UserData } from "./userData";
+
+/** Pasted documents can be large (500 meals); everything else keeps the small default limit. */
+const IMPORT_LIMIT = 1024 * 1024;
+
+function parse<T>(schema: ZodType<T>, body: unknown): T {
+  const r = schema.safeParse(body);
+  if (!r.success) throw new HttpError(400, "invalid_request");
+  return r.data;
+}
+
+function documentIssues(issues: FormatIssue[]): never {
+  throw new HttpError(400, "invalid_document", issues.map(formatIssue));
+}
+
+/** A person's meals and stock. Every route works on the signed-in user's own data, through `UserData`. */
+export function registerDataRoutes(app: FastifyInstance, db: DB, now: () => number, me: (req: FastifyRequest) => User) {
+  const data = (req: FastifyRequest) => new UserData(db, me(req).id, now);
+
+  app.get("/api/meals", async (req) => ({ meals: data(req).listMeals() }));
+
+  app.post("/api/meals/import", { bodyLimit: IMPORT_LIMIT }, async (req) => {
+    const body = parse(importMealsBodySchema, req.body);
+    const doc = validateMealsDoc(body.doc);
+    if (!doc.ok) documentIssues(doc.issues);
+    return data(req).importMeals(doc.value);
+  });
+
+  app.delete<{ Params: { id: string } }>("/api/meals/:id", async (req) => {
+    const d = data(req);
+    d.deleteMeal(req.params.id);
+    return { meals: d.listMeals() };
+  });
+
+  app.get("/api/stock", async (req) => ({ items: data(req).listStock() }));
+
+  app.post("/api/stock/import", { bodyLimit: IMPORT_LIMIT }, async (req) => {
+    const body = parse(importStockBodySchema, req.body);
+    const doc = validateStockDoc(body.doc);
+    if (!doc.ok) documentIssues(doc.issues);
+    return data(req).importStock(doc.value, body.mode);
+  });
+
+  app.post("/api/stock", async (req, reply) => {
+    const item = parse(addStockBodySchema, req.body);
+    return reply.status(201).send({ items: data(req).addStock(item) });
+  });
+
+  app.patch<{ Params: { id: string } }>("/api/stock/:id", async (req) => ({
+    items: data(req).setStockQuantity(req.params.id, parse(patchStockBodySchema, req.body).quantity),
+  }));
+
+  app.delete<{ Params: { id: string } }>("/api/stock/:id", async (req) => ({ items: data(req).deleteStock(req.params.id) }));
+}

@@ -1,21 +1,10 @@
-import {
-  formatIssue,
-  parseAll,
-  toJson,
-  toMarkdown,
-  type ImportDoc,
-  type Ingredient,
-  type ParseResult,
-  type Slot,
-} from "@diet/shared";
+import { formatIssue, parseAll, toJson, toMarkdown, type ImportDoc, type ParseResult, type StockImportMode } from "@diet/shared";
+import { ApiError, importMeals, importStock } from "./api";
 import { el } from "./dom";
+import { copy, errorText, qty, SLOT_FR } from "./shared-ui";
 
-const UNIT_FR = { g: "g", ml: "ml", piece: "pièce" } as const;
-const SLOT_FR: Record<Slot, string> = { lunch: "midi", dinner: "soir" };
 const KIND_FR = { meals: "Repas", stock: "Stock" } as const;
 const SOURCE_FR = { json: "JSON", markdown: "Markdown" } as const;
-
-const qty = (i: Ingredient) => `${i.quantity} ${UNIT_FR[i.unit]}`;
 
 function preview(doc: ImportDoc): HTMLElement {
   if (doc.kind === "stock") {
@@ -37,15 +26,59 @@ function preview(doc: ImportDoc): HTMLElement {
   );
 }
 
-async function copy(text: string, button: HTMLButtonElement) {
-  const label = button.textContent;
-  try {
-    await navigator.clipboard.writeText(text);
-    button.textContent = "Copié";
-  } catch {
-    button.textContent = "Copie impossible";
+/** Saving buttons for one valid document, and what happened. */
+function saveBox(value: ImportDoc): HTMLElement {
+  const box = el("div", { class: "save" });
+  const result = el("div", { role: "status" });
+  const setBusy = (busy: boolean) => box.querySelectorAll("button").forEach((b) => (b.disabled = busy));
+  const fail = (e: unknown) => {
+    setBusy(false);
+    const lines = e instanceof ApiError && e.code === "invalid_document" && Array.isArray(e.detail) ? (e.detail as string[]) : [];
+    result.replaceChildren(el("p", { class: "status bad" }, lines.length ? "Le serveur a refusé ce document :" : errorText(e)), ...(lines.length ? [el("ul", { class: "issues" }, ...lines.map((l) => el("li", {}, l)))] : []));
+  };
+  const done = (summary: string, ...extra: (Node | string)[]) => {
+    setBusy(true);
+    result.replaceChildren(el("p", { class: "status ok" }, summary), ...extra.map((x) => (typeof x === "string" ? el("p", { class: "note" }, x) : x)));
+  };
+
+  if (value.kind === "meals") {
+    const save = el("button", { type: "button" }, "Enregistrer les repas");
+    save.onclick = async () => {
+      setBusy(true);
+      try {
+        const r = await importMeals(value.doc);
+        done(`${r.created} repas créé(s), ${r.updated} mis à jour.`, el("a", { href: "#meals" }, "Voir mes repas"));
+      } catch (e) {
+        fail(e);
+      }
+    };
+    box.append(el("p", { class: "actions" }, save), el("p", { class: "note" }, "Un repas qui porte déjà le même nom est mis à jour."));
+  } else {
+    const run = async (mode: StockImportMode) => {
+      setBusy(true); // a second click must not add everything twice
+      try {
+        const r = await importStock(value.doc, mode);
+        const skipped = r.skipped.length ? [el("ul", { class: "issues" }, ...r.skipped.map((s) => el("li", {}, `« ${s.name} » ignoré : ${s.reason}`)))] : [];
+        done(`${r.added} article(s) ajouté(s), ${r.updated} mis à jour${r.skipped.length ? `, ${r.skipped.length} ignoré(s)` : ""}.`, ...skipped, el("a", { href: "#stock" }, "Voir mon stock"));
+      } catch (e) {
+        fail(e);
+      }
+    };
+    const add = el("button", { type: "button" }, "Ajouter à mon stock");
+    const replace = el("button", { type: "button", class: "ghost" }, "Remplacer mon stock");
+    const confirm = el("div", { class: "confirm" });
+    add.onclick = () => void run("add");
+    replace.onclick = () => {
+      const yes = el("button", { type: "button", class: "danger" }, "Oui, remplacer");
+      const no = el("button", { type: "button", class: "ghost" }, "Annuler");
+      yes.onclick = () => void run("replace");
+      no.onclick = () => confirm.replaceChildren();
+      confirm.replaceChildren(el("p", {}, "Cela efface ton stock actuel et le remplace par ce document."), yes, no);
+    };
+    box.append(el("p", { class: "actions" }, add, replace), confirm, el("p", { class: "note" }, "« Ajouter » additionne les quantités ; « Remplacer » repart de ce document."));
   }
-  setTimeout(() => (button.textContent = label), 1500);
+  box.append(result);
+  return box;
 }
 
 function renderResult(out: HTMLElement, r: ParseResult<ImportDoc>, label = "") {
@@ -61,12 +94,12 @@ function renderResult(out: HTMLElement, r: ParseResult<ImportDoc>, label = "") {
   const n = kind === "meals" ? r.value.doc.meals.length : r.value.doc.items.length;
   out.append(el("p", { class: "status ok" }, `${label}${KIND_FR[kind]} reconnus (${SOURCE_FR[r.source]}) : ${n} ${kind === "meals" ? "repas" : "article(s)"}.`));
   if (r.extracted) out.append(el("p", { class: "note" }, "Le document a été extrait du texte collé (bloc de code)."));
-  out.append(preview(r.value));
-  const json = el("button", { type: "button" }, "Copier en JSON");
-  const md = el("button", { type: "button" }, "Copier en Markdown");
+  out.append(preview(r.value), saveBox(r.value));
+  const json = el("button", { type: "button", class: "ghost" }, "Copier en JSON");
+  const md = el("button", { type: "button", class: "ghost" }, "Copier en Markdown");
   json.onclick = () => void copy(toJson(doc), json);
   md.onclick = () => void copy(toMarkdown(doc), md);
-  out.append(el("p", { class: "actions" }, json, md), el("p", { class: "note" }, "Aperçu seulement : l'enregistrement viendra avec les comptes."));
+  out.append(el("p", { class: "actions" }, json, md));
 }
 
 export function mountImportPanel(root: HTMLElement) {
@@ -74,9 +107,9 @@ export function mountImportPanel(root: HTMLElement) {
   const out = el("div", { class: "result", ariaLive: "polite" });
   let timer: number | undefined;
   const run = () => {
-    if (!input.value.trim()) { out.replaceChildren(); return; }
-    const all = parseAll(input.value);
     out.replaceChildren();
+    if (!input.value.trim()) return;
+    const all = parseAll(input.value);
     all.forEach((r, i) => renderResult(out, r, all.length > 1 ? `Document ${i + 1} : ` : ""));
   };
   input.addEventListener("input", () => {

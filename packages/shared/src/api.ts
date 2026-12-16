@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ingredientSchema, mealSchema } from "./core";
 
 /** Exchanges between the web app and the server for accounts. Account fields only: never meals or stock. */
 export const roleSchema = z.enum(["admin", "user"]);
@@ -35,3 +36,29 @@ export type UserPatch = z.infer<typeof userPatchSchema>;
 
 /** Deleting one's own account asks to type the e-mail address back. */
 export const deleteMeSchema = z.strictObject({ confirm: z.string() });
+
+// ---- Meals and stock (a person's own data) ----
+
+export const storedMealSchema = mealSchema.extend({ id: z.string() });
+export type StoredMeal = z.infer<typeof storedMealSchema>;
+
+export const storedStockItemSchema = ingredientSchema.extend({ id: z.string() });
+export type StoredStockItem = z.infer<typeof storedStockItemSchema>;
+
+/** The documents are checked again by the server (schema and duplicates); this only checks the envelope. */
+export const importMealsBodySchema = z.strictObject({ doc: z.unknown() });
+export const importStockBodySchema = z.strictObject({ doc: z.unknown(), mode: z.enum(["replace", "add"]) });
+export type StockImportMode = "replace" | "add";
+
+export const addStockBodySchema = ingredientSchema;
+/** 0 removes the line. */
+export const patchStockBodySchema = z.strictObject({ quantity: z.number().min(0).max(100000) });
+
+export interface MealsImportResult { created: number; updated: number; meals: StoredMeal[] }
+export interface StockImportResult {
+  added: number;
+  updated: number;
+  /** Lines not applied, with the reason (a different unit for the same ingredient). */
+  skipped: { name: string; reason: string }[];
+  items: StoredStockItem[];
+}

@@ -71,3 +71,11 @@ th, td { text-align: left; padding: .35rem .6rem; border-bottom: 1px solid var(-
 tr.off { opacity: .55; }
 .row-actions { white-space: nowrap; }
 .row-actions button { font-size: .85rem; padding: .3rem .6rem; margin: .1rem; }
+
+.actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+.actions button { margin: 0; }
+.save { margin: 1rem 0; }
+.confirm { margin: .5rem 0; }
+td input[type=number] { width: 7rem; margin: 0; }
+
+.lack { color: var(--bad); }

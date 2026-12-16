@@ -6,6 +6,8 @@ export class HttpError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
+    /** Only ever built from what the same person just sent (e.g. problems found in their own paste). */
+    readonly detail?: unknown,
   ) {
     super(code);
   }
