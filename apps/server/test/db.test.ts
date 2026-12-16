@@ -47,11 +47,13 @@ describe("configuration", () => {
   const google = { GOOGLE_CLIENT_ID: "id", GOOGLE_CLIENT_SECRET: "s", PUBLIC_URL: "https://diet.example.test/", ADMIN_EMAIL: "a@example.test" };
 
   it("reads a complete production configuration", () => {
-    const c = readConfig({ NODE_ENV: "production", ...google, TRUST_PROXY: "1", DATA_DIR: "/data" });
+    const c = readConfig({ NODE_ENV: "production", ...google, TRUST_PROXY: "1", DIET_DATA_DIR: "/data" });
     expect(readConfig({ ...google }).trustProxy).toBe(0);
     expect(c.signIn.auth?.publicUrl).toBe("https://diet.example.test");
     expect(c.trustProxy).toBe(1); // one hop, never `true`
     expect(c.dataDir).toBe("/data");
+    // The host folder variable of a deployment must never decide where the container writes.
+    expect(readConfig({ ...google, DATA_DIR: "/opt/diet/data" }).dataDir).toBe("./data");
     expect(c.signIn.adminEmail).toBe("a@example.test");
   });
 

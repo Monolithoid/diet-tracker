@@ -12,7 +12,7 @@
 # Add `${PUBLIC_URL}/auth/callback` to the authorised redirect URIs of the Google client.
 # Optional variables:
 #   IMAGE_TAG  default latest (pin sha-<commit> to roll back)
-#   DATA_DIR   host folder mounted on /data, default /opt/diet/data. It must exist and be owned by
+#   DATA_DIR   folder of the HOST mounted on /data (the container itself ignores this name), default /opt/diet/data. It must exist and be owned by
 #              PUID:PGID: `mkdir -p /opt/diet/data && chown 1000:1000 /opt/diet/data`
 #   PUID/PGID  owner of that folder, default 1000:1000 (the `node` user of the image)
 # Locally: `docker compose up --build` publishes nothing; use docker-compose.override.yml.
@@ -31,6 +31,8 @@ services:
       - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:?set GOOGLE_CLIENT_SECRET}
       - ADMIN_EMAIL=${ADMIN_EMAIL:?set ADMIN_EMAIL}
       - TRUST_PROXY=${TRUST_PROXY:-1}
+      # Where the container writes: always /data, whatever DATA_DIR (the host folder) says.
+      - DIET_DATA_DIR=/data
     expose:
       - "3000"
     volumes:
