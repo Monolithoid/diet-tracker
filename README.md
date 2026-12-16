@@ -47,7 +47,7 @@ Layout: `packages/shared` (zod schemas, parsers, specification text), `apps/serv
 - Session cookies are `HttpOnly`, `SameSite=Lax`, and `__Host-` prefixed over https (a sibling subdomain cannot plant them).
 - The administrator sees accounts and activity only, never anyone's meals or stock.
 - Everyone can erase their own account and all their data.
-- Data lives in a SQLite file, `diet.db`, in `DATA_DIR` (`/data` in the container).
+- Data lives in a SQLite file, `diet.db`, in `/data` in the container (`DIET_DATA_DIR`), which is the host folder `DATA_DIR`.
   Every table holding a person's data must reference `users(id) ON DELETE CASCADE` (a test checks it).
 
 ## Deploy (Coolify)
@@ -58,7 +58,7 @@ pack on `docker-compose.yml`; the container listens on port 3000. Set the variab
 of that file (`PUBLIC_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `ADMIN_EMAIL`, `TRUST_PROXY=1`) and add
 `<PUBLIC_URL>/auth/callback` to the authorised redirect URIs of the Google client. Without them the server
 refuses to start. User data goes on a persistent folder of the host, mounted on `/data`
-(`DATA_DIR`, default `/opt/diet/data`): create it before the first deploy with
+(`DATA_DIR`, default `/opt/diet/data`; the container itself reads `DIET_DATA_DIR`): create it before the first deploy with
 `mkdir -p /opt/diet/data && chown 1000:1000 /opt/diet/data`. The database is created there.
 If the package is private, give Coolify a registry token with the `read:packages` scope, or make the
 package public in GitHub (Packages settings).

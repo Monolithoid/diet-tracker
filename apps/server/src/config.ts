@@ -16,7 +16,8 @@ export function readConfig(env: Record<string, string | undefined>): Config {
   const base = {
     port: Number(env.PORT ?? 3000),
     host: env.HOST ?? "127.0.0.1",
-    dataDir: env.DATA_DIR ?? "./data",
+    // Not `DATA_DIR`: deployments use that name for the folder of the host, and it must not leak in.
+    dataDir: env.DIET_DATA_DIR ?? "./data",
     ...(env.STATIC_DIR ? { staticDir: env.STATIC_DIR } : {}),
     trustProxy: env.TRUST_PROXY === "1" ? 1 : 0,
   };

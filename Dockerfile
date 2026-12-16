@@ -27,7 +27,7 @@ ENV NODE_ENV=production \
     PORT=3000 \
     HOST=0.0.0.0 \
     STATIC_DIR=/app/apps/web/dist \
-    DATA_DIR=/data
+    DIET_DATA_DIR=/data
 WORKDIR /app
 COPY --from=deps /app/node_modules node_modules
 COPY package.json ./

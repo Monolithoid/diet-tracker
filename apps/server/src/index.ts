@@ -6,7 +6,11 @@ import { readConfig } from "./config";
 import { openDb } from "./db";
 
 const cfg = readConfig(process.env);
-mkdirSync(cfg.dataDir, { recursive: true });
+try {
+  mkdirSync(cfg.dataDir, { recursive: true });
+} catch (e) {
+  throw new Error(`cannot create the data folder "${cfg.dataDir}" (is the volume mounted, and owned by the user running the server?): ${e instanceof Error ? e.message : e}`);
+}
 const db = openDb(join(cfg.dataDir, "diet.db"));
 const staticDir = cfg.staticDir ?? fileURLToPath(new URL("../../web/dist", import.meta.url));
 
