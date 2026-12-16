@@ -1,0 +1,18 @@
+:root { color-scheme: dark; }
+body { font-family: system-ui, sans-serif; background: #0f1115; color: #eef1f6; margin: 0; }
+main { max-width: 60rem; margin: 0 auto; padding: 1rem; }
+a { color: #4cc38a; }
+textarea { width: 100%; box-sizing: border-box; background: #1a1d24; color: inherit; border: 1px solid #2a2f3a; border-radius: .5rem; padding: .75rem; font: .95rem ui-monospace, monospace; }
+button { background: #4cc38a; color: #06210f; border: 0; border-radius: .5rem; padding: .6rem 1rem; font-size: 1rem; font-weight: 600; cursor: pointer; margin-right: .5rem; }
+.status { font-weight: 600; }
+.status.ok { color: #4cc38a; }
+.status.bad { color: #ff8a80; }
+.issues { padding-left: 1.2rem; }
+.issues li { margin: .25rem 0; }
+.note { color: #9aa4b5; font-size: .9rem; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: .35rem .6rem; border-bottom: 1px solid #2a2f3a; }
+.meals { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: .75rem; }
+.meal { background: #1a1d24; border: 1px solid #2a2f3a; border-radius: .5rem; padding: .5rem 1rem; }
+.meal h3 { margin: .25rem 0; }
+.slots { color: #9aa4b5; margin: 0; }

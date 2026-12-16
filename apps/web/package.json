@@ -1,0 +1,17 @@
+{
+  "name": "@diet/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@diet/shared": "*"
+  },
+  "devDependencies": {
+    "vite": "^8.0.0"
+  }
+}
