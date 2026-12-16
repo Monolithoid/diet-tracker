@@ -36,6 +36,8 @@ describe("public format pages", () => {
     const csp = String(r.headers["content-security-policy"]);
     expect(csp).toContain("default-src 'none'");
     expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).toContain("img-src 'self'"); // the logo and the favicon, nothing from elsewhere
+    expect(r.body).toContain('rel="icon"');
     expect(csp).not.toContain("unsafe-inline'; frame"); // scripts are allowed by hash only
     expect(csp).toMatch(/script-src 'sha256-[A-Za-z0-9+/=]+'/);
     expect(r.body).toContain("Copier avec la spécification");

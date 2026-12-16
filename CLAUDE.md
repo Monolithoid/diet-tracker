@@ -18,6 +18,7 @@ Public repository: code and generic documentation only.
 - Sign-in: Google, guest list, session cookie (hashed in the database). Everything under `/api` needs a session; admin routes need the `admin` role and return account fields only.
 - Docker image (non-root user, healthcheck), deployed with Coolify.
 - The formats are a public contract: an incompatible change means a new `format` version (`@2`).
+- Look: colours of the logo (near-black `#131311`, cream `#fdecd6`, lime `#c5e713`) as CSS variables in `apps/web/src/styles.css`; the public `/format` page repeats them in `publicFormat.ts`. Layout like the other sites: top bar with the three-bar burger, logo and tab title; side drawer (hidden by default, `inert` when closed, closed by Escape or the scrim) with the tabs and the account at the bottom. Icons and logos are in `apps/web/public/`.
 - Site interface in French; code, comments, commits and PRs in English.
 
 ## Privacy

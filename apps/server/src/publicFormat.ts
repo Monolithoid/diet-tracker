@@ -30,18 +30,24 @@ document.getElementById('copy-full').onclick = function () { copy('prompt-full',
 `;
   // The page runs one inline script: allow exactly that script, nothing else.
   const scriptHash = `'sha256-${createHash("sha256").update(script).digest("base64")}'`;
-  const csp = `default-src 'none'; style-src 'unsafe-inline'; script-src ${scriptHash}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`;
+  const csp = `default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; script-src ${scriptHash}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`;
 
   app.get("/format", async (_req, reply) => {
     const html = `<!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#131311">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <title>Format d'import — diet-tracker</title>
 <style>
- body{font-family:system-ui,sans-serif;background:#0f1115;color:#eef1f6;max-width:60rem;margin:0 auto;padding:1rem}
- a{color:#4cc38a} pre{background:#1a1d24;border:1px solid #2a2f3a;border-radius:.5rem;padding:1rem;overflow:auto;white-space:pre-wrap}
- button{background:#4cc38a;color:#06210f;border:0;border-radius:.5rem;padding:.6rem 1rem;font-size:1rem;font-weight:600;cursor:pointer;margin-right:.5rem}
- h1,h2{line-height:1.2}
+ :root{color-scheme:dark;--bg:#131311;--card:#1d1d1a;--line:#36362f;--fg:#fdecd6;--acc:#c5e713;--ink:#131311}
+ body{font-family:system-ui,sans-serif;background:var(--bg);color:var(--fg);max-width:60rem;margin:0 auto;padding:1rem}
+ a{color:var(--acc)} pre{background:var(--card);border:1px solid var(--line);border-radius:.5rem;padding:1rem;overflow:auto;white-space:pre-wrap}
+ button{background:var(--acc);color:var(--ink);border:0;border-radius:.5rem;padding:.6rem 1rem;font-size:1rem;font-weight:700;cursor:pointer;margin-right:.5rem}
+ h1,h2{line-height:1.2} .brand{display:block;width:min(24rem,100%);height:auto;margin:0 0 1rem}
 </style></head><body>
+<a href="/"><img class="brand" src="/logo-wide.png" alt="Darkbouff — No Eat Run" width="1200" height="248"></a>
 <h1>Format d'import</h1>
 <p>Cette page décrit les formats de copier-coller du site : des <strong>repas</strong> et un <strong>stock</strong>, en JSON ou en Markdown.
 Une IA peut la lire directement : <a href="/format.md">/format.md</a> (texte), <a href="/format/meals.schema.json">schéma des repas</a>,
