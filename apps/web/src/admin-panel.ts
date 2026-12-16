@@ -14,7 +14,7 @@ const when = (t: number | null) => (t === null ? "jamais" : new Date(t).toLocale
 /** Accounts and activity only: this page has nothing to show of anyone's meals or stock. */
 export function mountAdminPanel(root: HTMLElement, me: Me) {
   const message = el("p", { class: "status bad", role: "alert" });
-  const table = el("div");
+  const table = el("div", { class: "table-wrap" });
 
   const run = async (action: () => Promise<{ users: AdminUser[] }>) => {
     message.textContent = "";

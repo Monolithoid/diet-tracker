@@ -16,11 +16,15 @@ function showLogin() {
   const reason = new URLSearchParams(location.search).get("login");
   const why = reason ? LOGIN_MESSAGES[reason] : undefined;
   app.replaceChildren(
-    el("h1", {}, "diet-tracker"),
-    el("p", {}, "Des idées de repas selon ton stock, et la liste de courses. Accès sur invitation."),
-    el("p", { class: "status bad", role: "alert" }, why ?? ""),
-    el("p", {}, el("a", { class: "button", href: "/auth/login" }, "Se connecter avec Google")),
-    el("p", { class: "note" }, el("a", { href: "/format" }, "Format d'import (page publique)")),
+    el(
+      "div",
+      { class: "login" },
+      el("img", { src: "/logo-wide.png", alt: "Darkbouff — No Eat Run", width: 1200, height: 248 }),
+      el("p", {}, "Des idées de repas selon ton stock, et la liste de courses. Accès sur invitation."),
+      el("p", { class: "status bad", role: "alert" }, why ?? ""),
+      el("a", { class: "button", href: "/auth/login" }, "Se connecter avec Google"),
+      el("p", { class: "note" }, el("a", { href: "/format" }, "Format d'import (page publique)")),
+    ),
   );
 }
 
@@ -41,29 +45,74 @@ function deleteAccountBox(me: Me): HTMLElement {
   return el("details", { class: "delete" }, el("summary", {}, "Supprimer mon compte"), form);
 }
 
+type Tab = "import" | "admin";
+
 function showApp(me: Me) {
-  const main = el("div");
-  const link = (href: string, text: string) => el("a", { href }, text);
-  const out = el("button", { type: "button" }, "Se déconnecter");
+  const tabs: [Tab, string][] = [["import", "Importer"], ...(me.role === "admin" ? ([["admin", "Administration"]] as [Tab, string][]) : [])];
+  let tab: Tab = tabs.find(([id]) => id === location.hash.slice(1))?.[0] ?? "import";
+  let open = false;
+
+  const burger = el("button", { type: "button", class: "burger" }, el("span"), el("span"), el("span"));
+  const title = el("strong");
+  const topbar = el("header", { class: "topbar" }, burger, el("img", { src: "/logo.png", alt: "", width: 32, height: 32 }), title);
+  const scrim = el("div", { class: "scrim", hidden: true });
+  const drawer = el("nav", { class: "drawer", ariaLabel: "Menu" });
+  const main = el("main");
+
+  const out = el("button", { type: "button", class: "ghost" }, "Se déconnecter");
   out.onclick = () => void logout().finally(() => (location.href = "/"));
-  const header = el(
-    "header",
-    {},
-    el("nav", {}, link("#/", "Importer"), me.role === "admin" ? link("#/admin", "Administration") : null, link("/format", "Format")),
-    el("span", { class: "who" }, me.name ?? me.email),
-    out,
+  const tabButtons = tabs.map(([id, label]) => {
+    const b = el("button", { type: "button", class: "tab" }, label);
+    b.onclick = () => go(id);
+    return [id, b] as const;
+  });
+  drawer.append(
+    el("img", { class: "brand", src: "/logo-wide.png", alt: "Darkbouff — No Eat Run" }),
+    ...tabButtons.map(([, b]) => b),
+    el("a", { class: "tab", href: "/format" }, "Format d'import"),
+    el("div", { class: "account" }, el("span", {}, me.name ?? me.email), out, deleteAccountBox(me)),
+    el("small", {}, "Suggestions générales, pas un avis médical."),
   );
-  const route = () => {
+
+  const setMenu = (next: boolean) => {
+    open = next;
+    drawer.classList.toggle("open", open);
+    scrim.hidden = !open;
+    drawer.toggleAttribute("inert", !open);
+    burger.setAttribute("aria-expanded", String(open));
+    burger.setAttribute("aria-label", open ? "Masquer le menu" : "Afficher le menu");
+    if (open) tabButtons[0]?.[1].focus();
+    else if (drawer.contains(document.activeElement)) burger.focus();
+  };
+
+  const render = () => {
+    title.textContent = tabs.find(([id]) => id === tab)?.[1] ?? "";
+    for (const [id, b] of tabButtons) b.classList.toggle("on", id === tab);
     main.replaceChildren();
-    if (location.hash === "#/admin" && me.role === "admin") mountAdminPanel(main, me);
+    if (tab === "admin") mountAdminPanel(main, me);
     else mountImportPanel(main);
   };
-  window.addEventListener("hashchange", route);
-  app.replaceChildren(header, main, deleteAccountBox(me));
-  route();
+  const go = (next: Tab) => {
+    tab = next;
+    history.replaceState(null, "", `#${next}`);
+    setMenu(false);
+    render();
+  };
+
+  burger.onclick = () => setMenu(!open);
+  scrim.onclick = () => setMenu(false);
+  document.addEventListener("keydown", (ev) => ev.key === "Escape" && open && setMenu(false));
+  window.addEventListener("hashchange", () => {
+    const next = tabs.find(([id]) => id === location.hash.slice(1))?.[0];
+    if (next && next !== tab) go(next);
+  });
+
+  app.replaceChildren(topbar, scrim, drawer, main);
+  setMenu(false);
+  render();
 }
 
 getMe().then(
   (me) => (me ? showApp(me) : showLogin()),
-  () => app.replaceChildren(el("p", { class: "status bad" }, "Le serveur ne répond pas. Réessaie dans un instant.")),
+  () => app.replaceChildren(el("div", { class: "login" }, el("p", { class: "status bad" }, "Le serveur ne répond pas. Réessaie dans un instant."))),
 );
