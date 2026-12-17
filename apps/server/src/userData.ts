@@ -7,8 +7,9 @@ import {
   type DoneResponse,
   generatePlan,
   shoppingList,
-  addDays,
-  PLAN_DAYS,
+  inRange,
+  pointIndex,
+  type PlanRange,
   type PlanEntry,
   type ShoppingLine,
   type Unit,
@@ -201,38 +202,61 @@ export class UserData {
 
   // ---- Plan ----
 
-  /** The plan for the 7 days from `from`. */
-  planEntries(from: string): PlanEntry[] {
+  /** The meals to plan, from the first to the last; null until the person chose. */
+  getRange(): PlanRange | null {
+    const r = this.db.prepare("SELECT start_day, start_slot, end_day, end_slot FROM plan_settings WHERE user_id = ?").get(this.userId) as Row | undefined;
+    return r ? { start: { day: String(r.start_day), slot: r.start_slot as Slot }, end: { day: String(r.end_day), slot: r.end_slot as Slot } } : null;
+  }
+
+  setRange(r: PlanRange): PlanRange {
+    this.db
+      .prepare(
+        `INSERT INTO plan_settings (user_id, start_day, start_slot, end_day, end_slot) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (user_id) DO UPDATE SET start_day = excluded.start_day, start_slot = excluded.start_slot, end_day = excluded.end_day, end_slot = excluded.end_slot`,
+      )
+      .run(this.userId, r.start.day, r.start.slot, r.end.day, r.end.slot);
+    return r;
+  }
+
+  /** The plan of the chosen meals (nothing outside the range is shown or counted). */
+  planEntries(): PlanEntry[] {
+    const range = this.getRange();
+    if (!range) return [];
     const rows = this.db
       .prepare(
         `SELECT e.day, e.slot, e.meal_id, e.done, m.name FROM plan_entries e JOIN meals m ON m.id = e.meal_id AND m.user_id = e.user_id
-         WHERE e.user_id = ? AND e.day >= ? AND e.day <= ? ORDER BY e.day, e.slot`,
+         WHERE e.user_id = ? AND e.day >= ? AND e.day <= ?`,
       )
-      .all(this.userId, from, addDays(from, PLAN_DAYS - 1)) as Row[];
-    const order = (s: string) => SLOTS.indexOf(s as Slot);
+      .all(this.userId, range.start.day, range.end.day) as Row[];
     return rows
       .map((r) => ({ day: String(r.day), slot: r.slot as Slot, mealId: String(r.meal_id), mealName: String(r.name), done: Number(r.done) === 1 }))
-      .sort((a, b) => a.day.localeCompare(b.day) || order(a.slot) - order(b.slot));
+      .filter((e) => inRange(range, e))
+      .sort((a, b) => pointIndex(a) - pointIndex(b));
   }
 
   /**
-   * A new plan for the week: settled (done) slots stay, the others are planned again from the stock and the
-   * journal, and older days are dropped. One transaction.
+   * A new plan for the chosen meals: settled (done) ones stay, the others are planned again from the stock and
+   * the journal; days before `from` (today) are dropped. One transaction.
    */
   generatePlan(from: string): PlanEntry[] {
     tx(this.db, () => {
-      const last = addDays(from, PLAN_DAYS - 1);
-      const fixed = this.planEntries(from).filter((e) => e.done);
-      this.db.prepare("DELETE FROM plan_entries WHERE user_id = ? AND (day < ? OR (day <= ? AND done = 0))").run(this.userId, from, last);
-      const drafts = generatePlan({ meals: this.listMeals(), stock: this.listStock(), from, lastDone: this.lastDone(from), fixed });
+      const range = this.getRange();
+      if (!range) throw new HttpError(409, "no_range");
+      const current = this.planEntries();
+      const fixed = current.filter((e) => e.done);
+      this.db.prepare("DELETE FROM plan_entries WHERE user_id = ? AND day < ?").run(this.userId, from);
+      for (const e of current.filter((x) => !x.done)) this.db.prepare("DELETE FROM plan_entries WHERE user_id = ? AND day = ? AND slot = ?").run(this.userId, e.day, e.slot);
+      const drafts = generatePlan({ meals: this.listMeals(), stock: this.listStock(), range, lastDone: this.lastDone(from), fixed, notBefore: from });
       for (const d of drafts) this.db.prepare("INSERT INTO plan_entries (id, user_id, day, slot, meal_id, done) VALUES (?, ?, ?, ?, ?, 0)").run(randomUUID(), this.userId, d.day, d.slot, d.mealId);
     });
-    return this.planEntries(from);
+    return this.planEntries();
   }
 
   /** Puts a meal of the person in a slot of the plan (replacing what was there). */
   setPlanEntry(day: string, slot: Slot, mealId: string, from: string) {
     tx(this.db, () => {
+      const range = this.getRange();
+      if (!range || !inRange(range, { day, slot })) throw new HttpError(409, "out_of_range");
       this.db.prepare("DELETE FROM plan_entries WHERE user_id = ? AND day < ?").run(this.userId, from); // past days are never shown again
       this.refuseIfDone(day, slot);
       if (!this.db.prepare("SELECT 1 FROM meals WHERE id = ? AND user_id = ?").get(mealId, this.userId)) throw new HttpError(404, "meal_not_found");
@@ -257,10 +281,10 @@ export class UserData {
 
   // ---- Shopping ----
 
-  /** What is missing for the meals of the week not yet done, minus the stock; with the ticked lines. */
-  shopping(from: string): ShoppingLine[] {
+  /** What is missing for the chosen meals not yet done, minus the stock; with the ticked lines. */
+  shopping(): ShoppingLine[] {
     const byId = new Map(this.listMeals().map((m) => [m.id, m]));
-    const planned = this.planEntries(from).filter((e) => !e.done).flatMap((e) => byId.get(e.mealId) ?? []);
+    const planned = this.planEntries().filter((e) => !e.done).flatMap((e) => byId.get(e.mealId) ?? []);
     const ticked = new Set((this.db.prepare("SELECT name_key, unit FROM shopping_checks WHERE user_id = ?").all(this.userId) as Row[]).map((r) => `${r.name_key}|${r.unit}`));
     const list = shoppingList(planned, this.listStock());
     // A tick only lives as long as its line: a line that went away (plan changed, stock enough) loses its tick.
@@ -286,11 +310,11 @@ export class UserData {
   }
 
   /** The ticked lines go into the stock (the missing quantity), and are unticked. One transaction. */
-  buyChecked(from: string): BuyResponse {
+  buyChecked(): BuyResponse {
     const skipped: { name: string; reason: string }[] = [];
     let bought = 0;
     tx(this.db, () => {
-      for (const item of this.shopping(from).filter((l) => l.checked)) {
+      for (const item of this.shopping().filter((l) => l.checked)) {
         const row = this.stockRow(normName(item.name));
         if (item.quantity > MAX_QUANTITY) {
           skipped.push({ name: item.name, reason: `la quantité dépasserait ${MAX_QUANTITY} ${unitLabel(item.unit)}` });

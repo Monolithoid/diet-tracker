@@ -157,7 +157,9 @@ describe("suggest", () => {
   });
 });
 
-import { addDays, consume, generatePlan, isPlanDay, shoppingList } from "../src";
+import { addDays, consume, generatePlan, inRange, isPlanDay, isRangeValid, pointFromIndex, pointIndex, shoppingList, type PlanRange } from "../src";
+
+const WEEK: PlanRange = { start: { day: "2026-12-17", slot: "breakfast" }, end: { day: "2026-12-23", slot: "dinner" } };
 
 describe("days", () => {
   it("adds days across months, years and leap days", () => {
@@ -181,6 +183,28 @@ describe("consume", () => {
   });
 });
 
+describe("the range of meals", () => {
+  it("numbers meals in time order, across days, months and years", () => {
+    const dinner = { day: "2026-12-31", slot: "dinner" as const };
+    const next = pointFromIndex(pointIndex(dinner) + 1);
+    expect(next).toEqual({ day: "2027-01-01", slot: "breakfast" });
+    expect(pointFromIndex(pointIndex({ day: "2026-12-17", slot: "lunch" }))).toEqual({ day: "2026-12-17", slot: "lunch" });
+    expect(pointIndex({ day: "2026-12-17", slot: "dinner" }) - pointIndex({ day: "2026-12-17", slot: "breakfast" })).toBe(2);
+  });
+  it("accepts one meal up to a sliding week, no more, never backwards", () => {
+    const r = (a: [string, "breakfast" | "lunch" | "dinner"], b: [string, "breakfast" | "lunch" | "dinner"]): PlanRange => ({ start: { day: a[0], slot: a[1] }, end: { day: b[0], slot: b[1] } });
+    expect(isRangeValid(r(["2026-12-17", "lunch"], ["2026-12-17", "lunch"]))).toBe(true); // a single meal
+    expect(isRangeValid(WEEK)).toBe(true); // 21 meals
+    expect(isRangeValid(r(["2026-12-17", "lunch"], ["2026-12-24", "breakfast"]))).toBe(true); // 21 meals, starting at lunch
+    expect(isRangeValid(r(["2026-12-17", "lunch"], ["2026-12-24", "lunch"]))).toBe(false); // 22 meals
+    expect(isRangeValid(r(["2026-12-17", "dinner"], ["2026-12-17", "lunch"]))).toBe(false); // backwards
+  });
+  it("tells which meals are inside", () => {
+    const r: PlanRange = { start: { day: "2026-12-17", slot: "lunch" }, end: { day: "2026-12-18", slot: "lunch" } };
+    expect([["2026-12-17", "breakfast"], ["2026-12-17", "lunch"], ["2026-12-18", "lunch"], ["2026-12-18", "dinner"]].map(([d, s]) => inRange(r, { day: d!, slot: s as "lunch" }))).toEqual([false, true, true, false]);
+  });
+});
+
 describe("generatePlan", () => {
   const meals = [
     meal("flocons", [["flocons", 50, "g"]], ["breakfast"]),
@@ -189,7 +213,7 @@ describe("generatePlan", () => {
     meal("soupe", [["bouillon", 200, "ml"]], ["dinner"]),
   ];
   const full: PlannerStockItem[] = [{ name: "flocons", quantity: 1000, unit: "g" }, { name: "riz", quantity: 1000, unit: "g" }, { name: "pâtes", quantity: 1000, unit: "g" }, { name: "bouillon", quantity: 2000, unit: "ml" }];
-  const plan = (o: Partial<Parameters<typeof generatePlan>[0]> = {}) => generatePlan({ meals, stock: full, from: "2026-12-17", lastDone: {}, ...o });
+  const plan = (o: Partial<Parameters<typeof generatePlan>[0]> = {}) => generatePlan({ meals, stock: full, range: WEEK, lastDone: {}, ...o });
 
   it("fills 7 days, three slots, only with meals of the slot, in time order", () => {
     const p = plan();
@@ -198,6 +222,24 @@ describe("generatePlan", () => {
     expect(p.at(-1)).toMatchObject({ day: "2026-12-23", slot: "dinner" });
     const byId = new Map(meals.map((m) => [m.id, m]));
     for (const e of p) expect(byId.get(e.mealId)!.slots).toContain(e.slot);
+  });
+
+  it("plans exactly the meals between the first and the last one the person chose", () => {
+    const p = plan({ range: { start: { day: "2026-12-19", slot: "lunch" }, end: { day: "2026-12-21", slot: "breakfast" } } });
+    expect(p.map((e) => `${e.day} ${e.slot}`)).toEqual(["2026-12-19 lunch", "2026-12-19 dinner", "2026-12-20 breakfast", "2026-12-20 lunch", "2026-12-20 dinner", "2026-12-21 breakfast"]);
+  });
+
+  it("never plans a meal of a day that is already over", () => {
+    const p = plan({ notBefore: "2026-12-19" });
+    expect(p[0]).toMatchObject({ day: "2026-12-19", slot: "breakfast" });
+    expect(p).toHaveLength(15); // the 19th..23rd
+  });
+
+  it("can start far from today (a trip, shopping in advance) and a single meal is fine", () => {
+    const far = plan({ range: { start: { day: "2027-02-10", slot: "dinner" }, end: { day: "2027-02-10", slot: "dinner" } } });
+    expect(far).toHaveLength(1);
+    expect(far[0]).toMatchObject({ day: "2027-02-10", slot: "dinner" });
+    expect(plan({ range: { start: { day: "2026-12-30", slot: "dinner" }, end: { day: "2027-01-01", slot: "lunch" } } }).map((e) => e.day)).toEqual(["2026-12-30", "2026-12-31", "2026-12-31", "2026-12-31", "2027-01-01", "2027-01-01"]);
   });
 
   it("is deterministic", () => {
@@ -217,7 +259,7 @@ describe("generatePlan", () => {
 
   it("puts what can be cooked first, even if it means repeating it; the person may pick another meal themselves", () => {
     const three = [meal("pates", [["pâtes", 90, "g"]], ["lunch", "dinner"]), meal("soupe", [["bouillon", 200, "ml"]], ["lunch", "dinner"]), meal("salade", [["salade", 100, "g"]], ["lunch", "dinner"])];
-    const p = generatePlan({ meals: three, stock: [{ name: "pâtes", quantity: 300, unit: "g" }], from: "2026-12-17", lastDone: {} }).filter((e) => e.slot !== "breakfast");
+    const p = generatePlan({ meals: three, stock: [{ name: "pâtes", quantity: 300, unit: "g" }], range: WEEK, lastDone: {} }).filter((e) => e.slot !== "breakfast");
     expect(p.slice(0, 3).map((e) => e.mealId)).toEqual(["id-pates", "id-pates", "id-pates"]); // 3 x 90 g fit in 300 g
     expect(p[3]!.mealId).not.toBe("id-pates"); // the stock is spent: the others come, spread by the rotation
   });

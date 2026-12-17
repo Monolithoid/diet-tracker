@@ -159,39 +159,62 @@ export interface PlanDraft {
   mealId: string;
 }
 
+/** A meal in time: a day and a period. */
+export interface MealPoint {
+  day: string;
+  slot: Slot;
+}
+/** The meals of the plan: from the first to the last, both included. */
+export interface PlanRange {
+  start: MealPoint;
+  end: MealPoint;
+}
+
+const SLOT_ORDER: Slot[] = ["breakfast", "lunch", "dinner"];
+/** A whole number that grows with time: 3 meals a day, so consecutive meals are consecutive numbers. */
+export const pointIndex = (p: MealPoint) => dayNumber(p.day) * 3 + SLOT_ORDER.indexOf(p.slot);
+export const pointFromIndex = (n: number): MealPoint => ({ day: new Date(Math.floor(n / 3) * 86_400_000).toISOString().slice(0, 10), slot: SLOT_ORDER[((n % 3) + 3) % 3]! });
+
+/** At most a sliding week: 7 days of 3 meals. */
+export const MAX_RANGE_MEALS = PLAN_DAYS * 3;
+/** First before last (or the same meal), and no more than a week of meals. */
+export function isRangeValid(r: PlanRange): boolean {
+  const n = pointIndex(r.end) - pointIndex(r.start) + 1;
+  return n >= 1 && n <= MAX_RANGE_MEALS;
+}
+export const inRange = (r: PlanRange, p: MealPoint) => pointIndex(p) >= pointIndex(r.start) && pointIndex(p) <= pointIndex(r.end);
+
 export interface GeneratePlanInput {
   meals: PlannerMeal[];
   stock: PlannerStockItem[];
-  /** First day of the plan (today, from the browser). */
-  from: string;
-  /** Last day each meal was done up to `from`, keyed by normName(meal name). */
+  /** The meals to plan: from the first to the last one, chosen by the person (a trip, shopping in advance...). */
+  range: PlanRange;
+  /** Last day each meal was done up to today, keyed by normName(meal name). */
   lastDone: Record<string, string>;
   /** Slots that are already settled (meals done): left alone. */
-  fixed?: { day: string; slot: Slot }[];
-  days?: number;
+  fixed?: MealPoint[];
+  /** Today (browser date): meals of earlier days are not planned, whatever the range says. */
+  notBefore?: string;
 }
 
 /**
- * A plan for `days` days, three slots a day, in time order. For each slot the best candidate of `suggest` is
- * taken, on a stock that goes down as the plan goes (so feasible meals come first, then the rotation spreads
- * the others). Nothing is forbidden: when the stock is empty it still plans, and the shopping list shows what to buy.
+ * A plan for the meals of the range, in time order. For each one the best candidate of `suggest` is taken, on
+ * a stock that goes down as the plan goes (so what can be cooked comes first, then the rotation spreads the
+ * others). Nothing is forbidden: when the stock is empty it still plans, and the shopping list shows what to buy.
  */
 export function generatePlan(input: GeneratePlanInput): PlanDraft[] {
-  const days = input.days ?? PLAN_DAYS;
   const fixed = new Set((input.fixed ?? []).map((f) => `${f.day}|${f.slot}`));
   let stock = input.stock;
   const lastDone = { ...input.lastDone };
   const out: PlanDraft[] = [];
-  for (let n = 0; n < days; n++) {
-    const day = addDays(input.from, n);
-    for (const slot of ["breakfast", "lunch", "dinner"] as const) {
-      if (fixed.has(`${day}|${slot}`)) continue;
-      const best = suggest({ meals: input.meals, stock, slot, day, lastDone })[0];
-      if (!best) continue;
-      out.push({ day, slot, mealId: best.meal.id });
-      stock = consume(stock, best.meal);
-      lastDone[normName(best.meal.name)] = day;
-    }
+  for (let n = pointIndex(input.range.start); n <= pointIndex(input.range.end); n++) {
+    const { day, slot } = pointFromIndex(n);
+    if (fixed.has(`${day}|${slot}`) || (input.notBefore !== undefined && day < input.notBefore)) continue;
+    const best = suggest({ meals: input.meals, stock, slot, day, lastDone })[0];
+    if (!best) continue;
+    out.push({ day, slot, mealId: best.meal.id });
+    stock = consume(stock, best.meal);
+    lastDone[normName(best.meal.name)] = day;
   }
   return out;
 }

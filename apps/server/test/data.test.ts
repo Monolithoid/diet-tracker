@@ -101,7 +101,7 @@ describe("who can reach the data", () => {
     const dir = join(__dirname, "../src");
     const offenders: string[] = [];
     for (const f of readdirSync(dir).filter((n) => n.endsWith(".ts") && !["userData.ts", "db.ts"].includes(n))) {
-      if (/\b(FROM|INTO|UPDATE|JOIN|TABLE)\s+(meals|meal_ingredients|stock_items|meal_log|plan_entries|shopping_checks)\b/i.test(readFileSync(join(dir, f), "utf8"))) offenders.push(f);
+      if (/\b(FROM|INTO|UPDATE|JOIN|TABLE)\s+(meals|meal_ingredients|stock_items|meal_log|plan_entries|plan_settings|shopping_checks)\b/i.test(readFileSync(join(dir, f), "utf8"))) offenders.push(f);
     }
     expect(offenders, "go through UserData instead").toEqual([]);
   });
@@ -460,17 +460,29 @@ describe("plan and shopping", () => {
     } })).json() as Json;
     await send(ctx, ctx.alice, "POST", "/api/stock/import", { mode: "replace", doc: stock([["riz", 1000, "g"], ["lait", 100, "ml"]]) });
     const id = (n: string) => imp.meals.find((m: Json) => m.name === n).id as string;
-    const plan = async (cookie = ctx.alice, from = DAY) => ((await send(ctx, cookie, "GET", `/api/plan?from=${from}`)).json() as Json).entries as Json[];
+    const pt = (day: string, slot: string) => ({ day, slot });
+    const range = (cookie: string, start: [string, string], end: [string, string]) => send(ctx, cookie, "PUT", "/api/plan/range", { start: pt(...start), end: pt(...end) });
+    await range(ctx.alice, [DAY, "breakfast"], ["2026-12-23", "dinner"]); // the week from the 17th
+    const plan = async (cookie = ctx.alice) => ((await send(ctx, cookie, "GET", "/api/plan")).json() as Json).entries as Json[];
     const generate = async (cookie = ctx.alice, from = DAY) => ((await send(ctx, cookie, "POST", "/api/plan/generate", { from })).json() as Json).entries as Json[];
-    const shopping = async (cookie = ctx.alice, from = DAY) => ((await send(ctx, cookie, "GET", `/api/shopping?from=${from}`)).json() as Json).lines as Json[];
-    return { ...ctx, id, plan, generate, shopping };
+    const shopping = async (cookie = ctx.alice) => ((await send(ctx, cookie, "GET", "/api/shopping")).json() as Json).lines as Json[];
+    return { ...ctx, id, plan, generate, shopping, range, pt };
   };
 
   it("needs a session and valid dates, slots and bodies", async () => {
     const t = await setup();
-    for (const [m, u] of [["GET", "/api/plan?from=2026-12-17"], ["POST", "/api/plan/generate"], ["PUT", "/api/plan/2026-12-17/lunch"], ["DELETE", "/api/plan/2026-12-17/lunch"], ["GET", "/api/shopping?from=2026-12-17"], ["PUT", "/api/shopping/check"], ["POST", "/api/shopping/buy"]])
+    for (const [m, u] of [["GET", "/api/plan"], ["PUT", "/api/plan/range"], ["POST", "/api/plan/generate"], ["PUT", "/api/plan/2026-12-17/lunch"], ["DELETE", "/api/plan/2026-12-17/lunch"], ["GET", "/api/shopping"], ["PUT", "/api/shopping/check"], ["POST", "/api/shopping/buy"]])
       expect((await t.app.inject({ method: m, url: u } as never)).statusCode, `${m} ${u}`).toBe(401);
-    for (const q of ["", "from=hier", "from=2026-02-30", "from=1999-01-01", "from=9999-12-31", "from=2026-12-17&x=1"]) expect((await send(t, t.alice, "GET", `/api/plan?${q}`)).statusCode, q).toBe(400);
+    const bad = (start: Json, end: Json, extra: Json = {}) => send(t, t.alice, "PUT", "/api/plan/range", { start, end, ...extra });
+    expect((await bad(t.pt(DAY, "dinner"), t.pt(DAY, "lunch"))).statusCode).toBe(400); // backwards
+    expect((await bad(t.pt(DAY, "lunch"), t.pt("2026-12-24", "lunch"))).statusCode).toBe(400); // 22 meals: more than a week
+    expect((await bad(t.pt("2019-12-31", "lunch"), t.pt(DAY, "lunch"))).statusCode).toBe(400);
+    expect((await bad(t.pt("hier", "lunch"), t.pt(DAY, "lunch"))).statusCode).toBe(400);
+    expect((await bad(t.pt(DAY, "brunch"), t.pt(DAY, "lunch"))).statusCode).toBe(400);
+    expect((await bad(t.pt(DAY, "lunch"), t.pt(DAY, "lunch"), { x: 1 })).statusCode).toBe(400);
+    expect((await send(t, t.alice, "PUT", "/api/plan/range", { start: t.pt(DAY, "lunch") })).statusCode).toBe(400);
+    expect((await bad(t.pt(DAY, "lunch"), t.pt(DAY, "lunch"))).statusCode).toBe(200); // a single meal is fine
+    expect((await bad(t.pt(DAY, "lunch"), t.pt("2026-12-24", "breakfast"))).statusCode).toBe(200); // 21 meals, starting at lunch
     expect((await send(t, t.alice, "PUT", "/api/plan/2026-12-17/brunch", { mealId: t.id("Riz"), from: DAY })).statusCode).toBe(400);
     expect((await send(t, t.alice, "PUT", "/api/plan/2026-13-17/lunch", { mealId: t.id("Riz"), from: DAY })).statusCode).toBe(400);
     expect((await send(t, t.alice, "PUT", `/api/plan/${DAY}/lunch`, {})).statusCode).toBe(400);
@@ -485,7 +497,6 @@ describe("plan and shopping", () => {
     expect(p[0]).toMatchObject({ day: DAY, slot: "breakfast", mealName: "Flocons", done: false });
     for (const e of p) expect(e.slot === "breakfast" ? ["Flocons"] : e.slot === "lunch" ? ["Riz", "Pâtes"] : ["Riz", "Pâtes", "Soupe"]).toContain(e.mealName);
     expect(await t.plan()).toEqual(p);
-    expect(await t.plan(t.alice, "2026-12-24")).toEqual([]); // the next week is empty
     const lines = await t.shopping();
     const by = Object.fromEntries(lines.map((l) => [l.name, l.quantity]));
     expect(by["flocons"]).toBe(350); // 7 breakfasts of 50 g, none in stock
@@ -493,14 +504,66 @@ describe("plan and shopping", () => {
     expect(lines.every((l) => l.checked === false)).toBe(true);
   });
 
-  it("generating again replaces the week and drops older days", async () => {
+  it("shows and counts only the meals between the first and the last one chosen, and keeps the others", async () => {
+    const t = await setup();
+    const week = await t.generate();
+    const full = Object.fromEntries((await t.shopping()).map((l) => [l.name, l.quantity]));
+    const r = (await t.range(t.alice, [DAY, "dinner"], ["2026-12-18", "lunch"])).json() as Json; // dinner of the 17th .. lunch of the 18th
+    expect(r.range).toEqual({ start: t.pt(DAY, "dinner"), end: t.pt("2026-12-18", "lunch") });
+    expect((await t.plan()).map((e) => `${e.day} ${e.slot}`)).toEqual([`${DAY} dinner`, "2026-12-18 breakfast", "2026-12-18 lunch"]);
+    const some = Object.fromEntries((await t.shopping()).map((l) => [l.name, l.quantity]));
+    expect(some["flocons"]).toBe(50); // one breakfast inside, not seven
+    expect(some["lait"]).toBe(100); // 200 - 100 in stock
+    await t.range(t.alice, [DAY, "breakfast"], ["2026-12-23", "dinner"]); // back to the whole week
+    expect(await t.plan()).toEqual(week); // nothing was lost
+    expect(Object.fromEntries((await t.shopping()).map((l) => [l.name, l.quantity]))).toEqual(full);
+  });
+
+  it("generating plans only the chosen meals: the others, done ones, and meals outside are left alone", async () => {
+    const t = await setup();
+    const week = await t.generate();
+    await t.range(t.alice, ["2026-12-19", "lunch"], ["2026-12-19", "dinner"]);
+    const inner = await t.generate();
+    expect(inner).toHaveLength(2);
+    await t.range(t.alice, [DAY, "breakfast"], ["2026-12-23", "dinner"]);
+    const all = await t.plan();
+    expect(all).toHaveLength(21);
+    const outside = (e: Json) => !(e.day === "2026-12-19" && e.slot !== "breakfast");
+    expect(all.filter(outside)).toEqual(week.filter(outside)); // untouched
+  });
+
+  it("can be set far from today (a trip, shopping in advance), and plans from the stock as it is", async () => {
+    const t = await setup();
+    await t.range(t.alice, ["2027-02-10", "lunch"], ["2027-02-12", "dinner"]);
+    const p = await t.generate();
+    expect(p.map((e) => `${e.day} ${e.slot}`)).toEqual(["2027-02-10 lunch", "2027-02-10 dinner", "2027-02-11 breakfast", "2027-02-11 lunch", "2027-02-11 dinner", "2027-02-12 breakfast", "2027-02-12 lunch", "2027-02-12 dinner"]);
+    expect((await t.shopping()).length).toBeGreaterThan(0);
+    expect(((await send(t, t.alice, "GET", "/api/plan")).json() as Json).range.start).toEqual(t.pt("2027-02-10", "lunch"));
+  });
+
+  it("without a chosen range there is nothing to show, to plan or to buy", async () => {
+    const t = await setup();
+    const r = (await send(t, t.bob, "GET", "/api/plan")).json() as Json;
+    expect(r).toEqual({ range: null, entries: [] });
+    expect((await send(t, t.bob, "POST", "/api/plan/generate", { from: DAY })).json()).toEqual({ error: "no_range" });
+    expect(await t.shopping(t.bob)).toEqual([]);
+    expect((await send(t, t.bob, "PUT", `/api/plan/${DAY}/lunch`, { mealId: "x", from: DAY })).json()).toEqual({ error: "out_of_range" });
+  });
+
+  it("refuses to put a meal outside the chosen range", async () => {
+    const t = await setup();
+    await t.range(t.alice, [DAY, "lunch"], [DAY, "dinner"]);
+    expect((await send(t, t.alice, "PUT", `/api/plan/${DAY}/breakfast`, { mealId: t.id("Flocons"), from: DAY })).json()).toEqual({ error: "out_of_range" });
+    expect((await send(t, t.alice, "PUT", `/api/plan/2026-12-18/lunch`, { mealId: t.id("Riz"), from: DAY })).statusCode).toBe(409);
+    expect((await send(t, t.alice, "PUT", `/api/plan/${DAY}/lunch`, { mealId: t.id("Riz"), from: DAY })).statusCode).toBe(200);
+  });
+
+  it("generating drops the days before today", async () => {
     const t = await setup();
     await t.generate();
-    await send(t, t.alice, "POST", `/api/meals/${t.id("Flocons")}/done`, { slot: "breakfast", day: DAY });
-    expect((await t.plan())[0]!.done).toBe(true); // "done" in the Repas tab settles the planned slot
-    const next = await t.generate(t.alice, "2026-12-18");
-    expect(next).toHaveLength(21);
-    expect(await t.plan(t.alice, DAY)).toHaveLength(6 * 3); // the 17th was dropped: only the 18th..23rd remain in that window
+    const next = await t.generate(t.alice, "2026-12-18"); // "today" is now the 18th
+    expect(next.filter((e) => e.day === DAY)).toEqual([]);
+    expect(next).toHaveLength(18); // the 17th is gone, the 18th..23rd are planned again
   });
 
   it("keeps a settled (done) slot when the plan is generated again the same day", async () => {
@@ -549,7 +612,7 @@ describe("plan and shopping", () => {
     for (const slot of ["lunch", "dinner"]) await send(t, t.alice, "PUT", `/api/plan/${DAY}/${slot}`, { mealId: bain, from: DAY });
     await send(t, t.alice, "PUT", "/api/shopping/check", { name: "eau", unit: "ml", checked: true });
     expect((await t.shopping()).find((l) => l.name === "eau")!.quantity).toBe(120000);
-    const r = (await send(t, t.alice, "POST", "/api/shopping/buy", { from: DAY })).json() as Json;
+    const r = (await send(t, t.alice, "POST", "/api/shopping/buy", {})).json() as Json;
     expect([r.bought, r.skipped[0].name]).toEqual([0, "eau"]);
     expect(((await send(t, t.alice, "GET", "/api/stock")).json() as Json).items.find((i: Json) => i.name === "eau")).toBeUndefined();
   });
@@ -590,7 +653,7 @@ describe("plan and shopping", () => {
     expect((await tick("lait", "ml")).statusCode).toBe(200);
     expect((await t.shopping()).filter((l) => l.checked).map((l) => l.name).sort()).toEqual(["flocons", "lait"]);
     await tick("lait", "ml", false);
-    const r = (await send(t, t.alice, "POST", "/api/shopping/buy", { from: DAY })).json() as Json;
+    const r = (await send(t, t.alice, "POST", "/api/shopping/buy", {})).json() as Json;
     expect(r).toEqual({ bought: 1, skipped: [] });
     const st = Object.fromEntries((((await send(t, t.alice, "GET", "/api/stock")).json() as Json).items as Json[]).map((i) => [i.name, i.quantity]));
     expect(st["flocons"]).toBe(350); // exactly what was missing
@@ -598,7 +661,7 @@ describe("plan and shopping", () => {
     const after = await t.shopping();
     expect(after.find((l) => l.name === "flocons")).toBeUndefined(); // nothing missing any more
     expect(after.find((l) => l.name === "lait")).toBeDefined();
-    expect((await send(t, t.alice, "POST", "/api/shopping/buy", { from: DAY })).json()).toEqual({ bought: 0, skipped: [] });
+    expect((await send(t, t.alice, "POST", "/api/shopping/buy", {})).json()).toEqual({ bought: 0, skipped: [] });
   });
 
   it("'buy' leaves a line alone when the stock has it in another unit, and says so", async () => {
@@ -606,7 +669,7 @@ describe("plan and shopping", () => {
     await send(t, t.alice, "POST", "/api/stock", { name: "bouillon", quantity: 1, unit: "piece" });
     await send(t, t.alice, "PUT", `/api/plan/${DAY}/dinner`, { mealId: t.id("Soupe"), from: DAY });
     await send(t, t.alice, "PUT", "/api/shopping/check", { name: "bouillon", unit: "ml", checked: true });
-    const r = (await send(t, t.alice, "POST", "/api/shopping/buy", { from: DAY })).json() as Json;
+    const r = (await send(t, t.alice, "POST", "/api/shopping/buy", {})).json() as Json;
     expect(r.bought).toBe(0);
     expect(r.skipped[0].reason).toMatch(/déjà au stock en pièce, pas en ml/);
     expect((await t.shopping()).find((l) => l.name === "bouillon")!.checked).toBe(true); // still ticked
@@ -617,12 +680,13 @@ describe("plan and shopping", () => {
     await t.generate();
     expect(await t.plan(t.bob)).toEqual([]);
     expect(await t.shopping(t.bob)).toEqual([]);
+    await t.range(t.bob, [DAY, "breakfast"], ["2026-12-23", "dinner"]);
     expect((await send(t, t.bob, "PUT", `/api/plan/${DAY}/lunch`, { mealId: t.id("Riz"), from: DAY })).statusCode).toBe(404); // A's meal
     expect((await send(t, t.bob, "DELETE", `/api/plan/${DAY}/lunch`)).statusCode).toBe(404);
-    expect((await t.generate(t.bob)).length).toBe(0); // B has no meals: an empty plan, A's is untouched
+    expect(((await send(t, t.bob, "POST", "/api/plan/generate", { from: DAY })).json() as Json).entries).toEqual([]); // B has no meals; A's plan is untouched
     expect(await t.plan()).toHaveLength(21);
     await send(t, t.alice, "PUT", "/api/shopping/check", { name: "flocons", unit: "g", checked: true });
-    expect((await send(t, t.bob, "POST", "/api/shopping/buy", { from: DAY })).json()).toEqual({ bought: 0, skipped: [] });
+    expect((await send(t, t.bob, "POST", "/api/shopping/buy", {})).json()).toEqual({ bought: 0, skipped: [] });
     expect((await t.shopping()).find((l) => l.name === "flocons")!.checked).toBe(true);
   });
 
@@ -639,9 +703,17 @@ describe("plan and shopping", () => {
     let last = 200;
     for (let i = 0; i < 205 && last === 200; i++) {
       const d = new Date(Date.UTC(2026, 0, 1) + i * 86400000).toISOString().slice(0, 10);
+      await t.range(t.alice, [d, "lunch"], [d, "lunch"]); // the range moves, one meal at a time
       last = (await send(t, t.alice, "PUT", `/api/plan/${d}/lunch`, { mealId: t.id("Riz"), from: "2026-01-01" })).statusCode;
     }
     expect(last).toBe(409);
+  });
+
+  it("A's range is A's own, and deleting an account erases it", async () => {
+    const t = await setup();
+    expect(((await send(t, t.bob, "GET", "/api/plan")).json() as Json).range).toBeNull();
+    await send(t, t.alice, "DELETE", "/api/me", { confirm: "alice@example.test" });
+    expect((t.db.prepare("SELECT COUNT(*) AS n FROM plan_settings").get() as { n: number }).n).toBe(0);
   });
 });
 
@@ -678,6 +750,7 @@ describe("editing a meal and liking it", () => {
   it("keeps what points at the meal: the plan, the 'j'aime', and the history follows the new name", async () => {
     const t = await setup();
     const rizId = t.id("Riz sauté");
+    await send(t, t.alice, "PUT", "/api/plan/range", { start: { day: DAY, slot: "breakfast" }, end: { day: DAY, slot: "dinner" } });
     await send(t, t.alice, "PUT", `/api/plan/${DAY}/lunch`, { mealId: rizId, from: DAY });
     await send(t, t.alice, "PUT", `/api/meals/${rizId}/like`, { liked: true });
     await send(t, t.alice, "POST", `/api/meals/${rizId}/done`, { slot: "lunch", day: "2026-12-16" });

@@ -104,11 +104,24 @@ td input[type=number] { width: 7rem; margin: 0; }
 .like { background: transparent; border: 1px solid var(--line); color: var(--mute); padding: .15rem .55rem; font-size: 1.2rem; line-height: 1.2; margin: 0; }
 .like.on { color: var(--acc); border-color: var(--acc); }
 
-/* Plan: days across, the three meals down */
-.plan-table table { border-collapse: collapse; min-width: 100%; }
-.plan-table th, .plan-table td { white-space: nowrap; padding: .3rem .35rem; border: 1px solid var(--line); text-align: left; vertical-align: top; }
-.plan-table thead th { text-transform: capitalize; }
+/* Plan: days across, the three meals down; it wraps in height and never gets wider than the screen */
+.range-box { margin: .5rem 0 1rem; }
+.range-days { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.range-days input[type=date] { margin: 0; width: auto; }
+.range-row { display: grid; grid-template-columns: 7rem minmax(0, 1fr) 9.5rem; gap: .5rem; align-items: center; margin: .35rem 0; }
+.range-row input[type=range] { width: 100%; min-width: 0; box-sizing: border-box; margin: 0; padding: 0; accent-color: var(--acc); }
+.range-row output { color: var(--acc); font-weight: 700; }
+.range-row output::first-letter { text-transform: uppercase; }
+@media (max-width: 560px) { .range-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .range-row input { grid-column: 1 / -1; grid-row: 2; } }
+.plan-table { width: 100%; }
+.plan-table table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.plan-table th, .plan-table td { border: 1px solid var(--line); padding: .2rem .15rem; vertical-align: top; text-align: center; font-size: clamp(.62rem, 2.2vw, .85rem); line-height: 1.2; overflow-wrap: anywhere; hyphens: auto; }
+.plan-table thead th { text-transform: capitalize; font-weight: 600; }
 .plan-table th.today { color: var(--bg); background: var(--acc); }
-.plan-table tbody th { position: sticky; left: 0; background: var(--bg); color: var(--mute); z-index: 1; }
-.plan-table select { width: 9.5rem; margin: 0; font-size: .85rem; }
-.plan-table td.done select { opacity: .8; }
+.plan-table tbody th { width: clamp(2.2rem, 9vw, 4rem); color: var(--mute); font-weight: 600; }
+.plan-table td.pick { position: relative; cursor: pointer; background: var(--card); }
+.plan-table td.pick:hover, .plan-table td.pick:focus-within { outline: 2px solid var(--acc); outline-offset: -2px; }
+.plan-table td.pick select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
+.plan-table td.done { color: var(--mute); }
+.plan-table td.out { color: var(--line); background: repeating-linear-gradient(45deg, transparent 0 6px, #1d1d1a 6px 12px); }
+.cell-text { display: block; min-height: 2.4em; }

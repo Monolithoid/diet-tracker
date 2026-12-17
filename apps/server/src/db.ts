@@ -127,6 +127,16 @@ CREATE TABLE shopping_checks (
   `
 ALTER TABLE meals ADD COLUMN liked INTEGER NOT NULL DEFAULT 0 CHECK (liked IN (0, 1));
 `,
+  // 7: the meals the person wants planned, from the first to the last (a trip, shopping in advance...)
+  `
+CREATE TABLE plan_settings (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  start_day TEXT NOT NULL,
+  start_slot TEXT NOT NULL CHECK (start_slot IN ('breakfast', 'lunch', 'dinner')),
+  end_day TEXT NOT NULL,
+  end_slot TEXT NOT NULL CHECK (end_slot IN ('breakfast', 'lunch', 'dinner'))
+);
+`,
 ];
 
 /** `upTo` stops after that many migrations: only for tests that check an upgrade from an older database. */
