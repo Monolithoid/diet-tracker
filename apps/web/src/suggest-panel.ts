@@ -1,10 +1,10 @@
-import { slotForHour, type Candidate, type Missing, type Slot } from "@diet/shared";
+import { SLOTS, slotForHour, type Candidate, type Missing, type Slot } from "@diet/shared";
 import { getSuggestion, markDone } from "./api";
 import { el } from "./dom";
 import { errorText, lackText, nowDay, qty, SLOT_FR } from "./shared-ui";
 
 /**
- * "Proposition du moment": the meals for lunch or dinner, best first. A shortage is shown in red and never
+ * "Proposition du moment": the meals for breakfast, lunch or dinner, best first. A shortage is shown in red and never
  * blocks: "C'est fait" always works. `onChange` runs after the stock changed.
  */
 export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
@@ -42,19 +42,28 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
     onChange();
     void load(true);
   };
-  const toggle = el("button", { type: "button", class: "ghost" }, "");
-  toggle.onclick = () => {
-    slot = slot === "lunch" ? "dinner" : "lunch";
+  const WHEN: Record<Slot, string> = { breakfast: "ce matin", lunch: "ce midi", dinner: "ce soir" };
+  const picker = el("div", { class: "actions", role: "group", ariaLabel: "Moment du repas" });
+  const pick = (s: Slot) => {
+    if (s === slot) return;
+    slot = s;
     message.replaceChildren();
     void load();
   };
 
   function render() {
-    toggle.textContent = slot === "lunch" ? "Plutôt ce soir" : "Plutôt ce midi";
-    const head = el("h2", {}, `Proposition pour ${slot === "lunch" ? "ce midi" : "ce soir"}`);
+    picker.replaceChildren(
+      ...SLOTS.map((s) => {
+        const b = el("button", { type: "button", class: s === slot ? "" : "ghost" }, SLOT_FR[s]);
+        b.setAttribute("aria-pressed", String(s === slot));
+        b.onclick = () => pick(s);
+        return b;
+      }),
+    );
+    const head = el("h2", {}, `Proposition pour ${WHEN[slot]}`);
     const c = candidates[index];
     if (!c) {
-      card.replaceChildren(head, el("p", { class: "note" }, `Aucun repas prévu pour ${SLOT_FR[slot]}. Importe des repas avec ce moment (« Moments : ${SLOT_FR[slot]} »).`), el("p", { class: "actions" }, toggle));
+      card.replaceChildren(head, el("p", { class: "note" }, `Aucun repas prévu pour ${SLOT_FR[slot]}. Importe des repas avec ce moment (« Moments : ${SLOT_FR[slot]} »).`), picker);
       return;
     }
     const missingBy = new Map(c.missing.map((m) => [m.name, m]));
@@ -78,6 +87,7 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
     const note = c.feasible ? el("p", { class: "status ok" }, "Tu as tout ce qu'il faut.") : el("p", { class: "status bad" }, `Il manque ${c.missing.length} ingrédient(s) au stock, tu peux quand même le faire.`);
     card.replaceChildren(
       head,
+      picker,
       el(
         "section",
         { class: "meal" },
@@ -89,7 +99,7 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
         })),
         note,
       ),
-      el("p", { class: "actions" }, done, other, toggle),
+      el("p", { class: "actions" }, done, other),
       el("p", { class: "note" }, `${index + 1} / ${candidates.length}`),
     );
   }

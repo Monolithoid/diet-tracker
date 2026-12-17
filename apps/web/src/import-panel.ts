@@ -73,7 +73,7 @@ function saveBox(value: ImportDoc): HTMLElement {
       const no = el("button", { type: "button", class: "ghost" }, "Annuler");
       yes.onclick = () => void run("replace");
       no.onclick = () => confirm.replaceChildren();
-      confirm.replaceChildren(el("p", {}, "Cela efface ton stock actuel et le remplace par ce document."), yes, no);
+      confirm.replaceChildren(el("p", {}, "Cela efface ton stock actuel (articles épuisés compris) et le remplace par ce document."), yes, no);
     };
     box.append(el("p", { class: "actions" }, add, replace), confirm, el("p", { class: "note" }, "« Ajouter » additionne les quantités ; « Remplacer » repart de ce document."));
   }

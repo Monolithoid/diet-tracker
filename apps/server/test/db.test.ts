@@ -13,8 +13,25 @@ describe("database", () => {
     a.close();
     const b = openDb(path);
     expect(b.prepare("SELECT email FROM users").all()).toEqual([{ email: "a@example.test" }]);
-    expect(b.prepare("PRAGMA user_version").get()).toEqual({ user_version: 3 }); // all migrations, once
+    expect(b.prepare("PRAGMA user_version").get()).toEqual({ user_version: 4 }); // all migrations, once
     b.close();
+  });
+
+  it("keeps the meals and the journal when upgrading from migration 3 to 4 (breakfast)", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "diet-db-")), "diet.db");
+    const old = openDb(path, 3);
+    old.prepare("INSERT INTO users (id, email, created_at) VALUES ('u1', 'a@example.test', 1)").run();
+    old.prepare("INSERT INTO meals (id, user_id, name, name_key, lunch, dinner, created_at, updated_at) VALUES ('m1', 'u1', 'Riz', 'riz', 1, 0, 1, 1)").run();
+    old.prepare("INSERT INTO meal_log (id, user_id, meal_name, name_key, slot, day, done_at) VALUES ('l1', 'u1', 'Riz', 'riz', 'lunch', '2026-12-16', 1)").run();
+    old.close();
+    const now = openDb(path);
+    expect(now.prepare("SELECT lunch, dinner, breakfast FROM meals").all()).toEqual([{ lunch: 1, dinner: 0, breakfast: 0 }]);
+    expect(now.prepare("SELECT slot, day FROM meal_log").all()).toEqual([{ slot: "lunch", day: "2026-12-16" }]);
+    now.prepare("INSERT INTO meal_log (id, user_id, meal_name, name_key, slot, day, done_at) VALUES ('l2', 'u1', 'Café', 'café', 'breakfast', '2026-12-17', 2)").run();
+    expect(() => now.prepare("INSERT INTO meal_log (id, user_id, meal_name, name_key, slot, day, done_at) VALUES ('l3', 'u1', 'x', 'x', 'brunch', '2026-12-17', 2)").run()).toThrow();
+    now.prepare("DELETE FROM users WHERE id = 'u1'").run();
+    expect(now.prepare("SELECT COUNT(*) AS n FROM meal_log").get()).toEqual({ n: 0 }); // the cascade survived the rebuild
+    now.close();
   });
 
   it("refuses a database made by a newer version", () => {

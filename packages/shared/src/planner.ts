@@ -8,12 +8,13 @@ import type { Ingredient, Slot, Unit } from "./core";
 
 /** A meal is not proposed again within this many days (unless nothing else is left). */
 export const ROTATION_DAYS = 3;
-/** Before this hour (browser time) the proposal is for lunch, after it for dinner. */
+/** Browser time: before 10:00 the proposal is breakfast, then lunch until 15:00, then dinner. */
+export const LUNCH_FROM_HOUR = 10;
 export const DINNER_FROM_HOUR = 15;
 /** At most this many candidates are sent back ("another proposal" walks through them). */
 export const MAX_CANDIDATES = 20;
 
-export const slotForHour = (hour: number): Slot => (hour < DINNER_FROM_HOUR ? "lunch" : "dinner");
+export const slotForHour = (hour: number): Slot => (hour < LUNCH_FROM_HOUR ? "breakfast" : hour < DINNER_FROM_HOUR ? "lunch" : "dinner");
 
 const DAY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 /** A real calendar day written YYYY-MM-DD. */

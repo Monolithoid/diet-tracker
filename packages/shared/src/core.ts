@@ -4,8 +4,8 @@ import { z } from "zod";
 export const UNITS = ["g", "ml", "piece"] as const;
 export type Unit = (typeof UNITS)[number];
 
-/** Meal slots: lunch and dinner. */
-export const SLOTS = ["lunch", "dinner"] as const;
+/** Meal slots: breakfast, lunch and dinner. */
+export const SLOTS = ["breakfast", "lunch", "dinner"] as const;
 export type Slot = (typeof SLOTS)[number];
 
 export const MEALS_FORMAT = "diet-tracker/meals@1";
@@ -24,7 +24,7 @@ export type Ingredient = z.infer<typeof ingredientSchema>;
 
 export const mealSchema = z.strictObject({
   name: nameText(100),
-  slots: z.array(z.enum(SLOTS)).min(1).max(2).refine((a) => new Set(a).size === a.length, "moment en double"),
+  slots: z.array(z.enum(SLOTS)).min(1).max(SLOTS.length).refine((a) => new Set(a).size === a.length, "moment en double"),
   ingredients: z.array(ingredientSchema).min(1).max(60),
 });
 export type Meal = z.infer<typeof mealSchema>;

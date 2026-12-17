@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { daysBetween, isDay, missingFor, MAX_CANDIDATES, slotForHour, suggest, type PlannerMeal, type PlannerStockItem } from "../src";
 
-const meal = (name: string, ings: [string, number, "g" | "ml" | "piece"][], slots: ("lunch" | "dinner")[] = ["lunch", "dinner"]): PlannerMeal => ({
+const meal = (name: string, ings: [string, number, "g" | "ml" | "piece"][], slots: ("breakfast" | "lunch" | "dinner")[] = ["lunch", "dinner"]): PlannerMeal => ({
   id: `id-${name}`,
   name,
   slots,
@@ -15,8 +15,9 @@ const stock: PlannerStockItem[] = [
 const names = (r: ReturnType<typeof suggest>) => r.map((c) => c.meal.name);
 
 describe("slot and days", () => {
-  it("switches to dinner at 15:00 exactly", () => {
-    expect([0, 11, 14].map(slotForHour)).toEqual(["lunch", "lunch", "lunch"]);
+  it("is breakfast before 10:00, lunch until 15:00, dinner after", () => {
+    expect([0, 6, 9].map(slotForHour)).toEqual(["breakfast", "breakfast", "breakfast"]);
+    expect([10, 11, 14].map(slotForHour)).toEqual(["lunch", "lunch", "lunch"]);
     expect([15, 18, 23].map(slotForHour)).toEqual(["dinner", "dinner", "dinner"]);
   });
   it("knows real days only", () => {
@@ -113,6 +114,17 @@ describe("suggest", () => {
     const one = names(suggest({ ...base, meals }));
     expect(one).toEqual(["a", "b", "c", "d"]);
     expect(names(suggest({ ...base, meals: [...meals].reverse() }))).toEqual(one);
+  });
+
+  it("proposes breakfasts for the breakfast slot only", () => {
+    const meals = [meal("flocons", [["riz", 1, "g"]], ["breakfast"]), meal("omelette", [["riz", 1, "g"]], ["lunch", "dinner"])];
+    expect(names(suggest({ ...base, meals, slot: "breakfast" }))).toEqual(["flocons"]);
+    expect(names(suggest({ ...base, meals, slot: "lunch" }))).toEqual(["omelette"]);
+  });
+
+  it("counts a used-up article (quantity 0) as a shortage of the whole need", () => {
+    const s: PlannerStockItem[] = [{ name: "riz", quantity: 0, unit: "g" }];
+    expect(missingFor(meal("a", [["riz", 80, "g"]]), s)).toEqual([{ name: "riz", quantity: 80, unit: "g", kind: "short" }]);
   });
 
   it("returns a bounded list", () => {
