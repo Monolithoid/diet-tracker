@@ -1,7 +1,7 @@
 /** Small line icons drawn with SVG elements (nothing is parsed from text). */
 const NS = "http://www.w3.org/2000/svg";
 
-export type IconName = "play" | "gear" | "trash" | "check" | "next" | "plus";
+export type IconName = "play" | "gear" | "trash" | "check" | "next" | "plus" | "meal" | "stock" | "cart" | "import" | "admin" | "format";
 
 const node = (tag: string, attrs: Record<string, string>) => {
   const n = document.createElementNS(NS, tag);
@@ -30,6 +30,18 @@ function shapes(name: IconName): Element[] {
       return [path("M4 12h11"), path("M11 7l5 5-5 5"), path("M20 6v12")];
     case "plus":
       return [path("M12 5v14"), path("M5 12h14")];
+    case "meal":
+      return [path("M7 3v6a2 2 0 0 0 4 0V3"), path("M9 11v10"), path("M17 21V3c-2 1-3.5 3.5-3.5 7 0 1.5 1 2.5 3.5 2.5")];
+    case "stock":
+      return [path("M3 8l9-5 9 5v8l-9 5-9-5z"), path("M3 8l9 5 9-5"), path("M12 13v8")];
+    case "cart":
+      return [path("M3 4h2.5l2 11h10l2-8H7"), node("circle", { cx: "9", cy: "19.5", r: "1.5" }), node("circle", { cx: "17", cy: "19.5", r: "1.5" })];
+    case "import":
+      return [path("M12 4v11"), path("M7.5 10.5L12 15l4.5-4.5"), path("M4 19h16")];
+    case "admin":
+      return [path("M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6z")];
+    case "format":
+      return [path("M7 3h7l4 4v14H7z"), path("M14 3v4h4"), path("M9.5 12h5M9.5 16h5")];
   }
 }
 
