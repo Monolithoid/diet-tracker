@@ -89,8 +89,8 @@ export async function buildApp(opts: AppOptions) {
   };
 
   app.get("/api/me", async (req) => {
-    const { id, email, name, role } = me(req);
-    return { id, email, name, role };
+    const { id, email, name, picture, role } = me(req);
+    return { id, email, name, picture, role };
   });
 
   app.delete("/api/me", async (req, reply: FastifyReply) => {

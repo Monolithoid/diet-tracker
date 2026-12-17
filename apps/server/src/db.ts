@@ -142,6 +142,10 @@ CREATE TABLE plan_settings (
 ALTER TABLE users ADD COLUMN nickname TEXT;
 ALTER TABLE users ADD COLUMN avatar TEXT;
 `,
+  // 9: the Google profile photo, shown to its owner only
+  `
+ALTER TABLE users ADD COLUMN picture TEXT;
+`,
 ];
 
 /** `upTo` stops after that many migrations: only for tests that check an upgrade from an older database. */

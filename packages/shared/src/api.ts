@@ -10,12 +10,14 @@ export const meSchema = z.strictObject({
   id: z.string(),
   email: z.string(),
   name: z.string().nullable(),
+  /** Google profile photo: only ever sent back to the person it belongs to. */
+  picture: z.string().nullable(),
   role: roleSchema,
 });
 export type Me = z.infer<typeof meSchema>;
 
 /** What the admin sees of an account. There is no field for content, by design. */
-export const adminUserSchema = meSchema.omit({ name: true }).extend({
+export const adminUserSchema = meSchema.omit({ name: true, picture: true }).extend({
   /** Chosen by the admin: the person's real name is never shown here. */
   nickname: z.string().nullable(),
   avatar: z.string().nullable(),

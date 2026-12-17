@@ -35,7 +35,7 @@ export class Service {
   ) {}
 
   private toUser(r: Row): User {
-    return { id: String(r.id), email: String(r.email), name: r.name === null ? null : String(r.name), role: r.role as Role, active: Number(r.active) === 1 };
+    return { id: String(r.id), email: String(r.email), name: r.name === null ? null : String(r.name), picture: r.picture == null ? null : String(r.picture), role: r.role as Role, active: Number(r.active) === 1 };
   }
   private row(id: string): Row {
     const r = this.db.prepare("SELECT * FROM users WHERE id = ?").get(id) as Row | undefined;
@@ -50,7 +50,7 @@ export class Service {
     if (existing) return this.toUser(existing);
     const id = randomUUID();
     this.db.prepare("INSERT INTO users (id, email, role, created_at) VALUES (?, ?, ?, ?)").run(id, e, role, this.now());
-    return { id, email: e, name: null, role, active: true };
+    return { id, email: e, name: null, picture: null, role, active: true };
   }
 
   /** The configured first admin: created if missing, promoted and re-enabled if not. */
@@ -144,15 +144,15 @@ export class Service {
   }
 
   /** Open a session for an invited, active user. Returns the cookie token, or null if not allowed. */
-  signIn(email: string, name: string | null): { token: string; user: User } | null {
+  signIn(email: string, name: string | null, picture: string | null = null): { token: string; user: User } | null {
     const r = this.db.prepare("SELECT * FROM users WHERE email = ?").get(email.trim().toLowerCase()) as Row | undefined;
     if (!r || Number(r.active) !== 1) return null;
     const t = this.now();
-    this.db.prepare("UPDATE users SET last_login_at = ?, last_seen_at = ?, name = COALESCE(?, name) WHERE id = ?").run(t, t, name, String(r.id));
+    this.db.prepare("UPDATE users SET last_login_at = ?, last_seen_at = ?, name = COALESCE(?, name), picture = COALESCE(?, picture) WHERE id = ?").run(t, t, name, picture, String(r.id));
     this.db.prepare("DELETE FROM auth_sessions WHERE expires_at < ?").run(t);
     const token = randomBytes(32).toString("base64url");
     this.db.prepare("INSERT INTO auth_sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)").run(sha256(token), String(r.id), t, t + SESSION_TTL_MS);
-    return { token, user: this.toUser({ ...r, name: name ?? r.name }) };
+    return { token, user: this.toUser({ ...r, name: name ?? r.name, picture: picture ?? r.picture }) };
   }
 
   /** The user of a live session (active account, not expired); notes the activity. */

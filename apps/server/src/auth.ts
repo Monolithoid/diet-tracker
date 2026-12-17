@@ -36,6 +36,17 @@ function cookie(name: string, value: string, maxAge: number, secure: boolean): s
 }
 
 /** Claims of an ID token received straight from the token endpoint over TLS (OIDC Core 3.1.3.7). */
+/** Only an https image from Google's own host is kept: the page never loads a picture from elsewhere. */
+function googlePhoto(v: unknown): string | null {
+  if (typeof v !== "string" || v.length > 500) return null;
+  try {
+    const u = new URL(v);
+    return u.protocol === "https:" && /^[a-z0-9-]+\.googleusercontent\.com$/.test(u.hostname) ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
 function claims(idToken: string): Record<string, unknown> {
   const payload = idToken.split(".")[1];
   if (!payload) throw new Error("bad id_token");
@@ -115,7 +126,7 @@ export function registerAuth(app: FastifyInstance, service: Service, cfg: AuthCo
       if (!okIssuer || c.aud !== cfg.clientId || c.nonce !== attempt.nonce || !(exp * 1000 > service.now()) || c.email_verified !== true || typeof c.email !== "string") {
         return fail("failed");
       }
-      const signed = service.signIn(c.email, typeof c.name === "string" ? c.name : null);
+      const signed = service.signIn(c.email, typeof c.name === "string" ? c.name : null, googlePhoto(c.picture));
       if (!signed) return fail("denied"); // not on the guest list, or deactivated
       // A session presented with the login ends here: signing in always starts a fresh one.
       const previous = readCookie(req, COOKIE);
