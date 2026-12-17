@@ -108,7 +108,11 @@ td input[type=number] { width: 7rem; margin: 0; }
 .range-box { margin: .5rem 0 1rem; }
 .range-head { display: flex; justify-content: space-between; gap: .75rem; }
 .range-head output { color: var(--acc); font-weight: 700; }
-.range-ends { display: flex; justify-content: space-between; font-size: .75rem; color: var(--mute); }
+.range-line { display: grid; grid-template-columns: 11rem minmax(0, 1fr) 11rem; gap: .75rem; align-items: center; }
+.range-line output { color: var(--fg); font-weight: 600; font-size: .9rem; }
+.range-line output::first-letter { text-transform: uppercase; }
+.range-line .to { text-align: right; }
+@media (max-width: 640px) { .range-line { grid-template-columns: 1fr 1fr; row-gap: .15rem; } .range-line .dual { grid-column: 1 / -1; grid-row: 2; } }
 .dual { position: relative; height: 32px; }
 .dual .rail { position: absolute; left: 0; right: 0; top: 14px; height: 4px; border-radius: 2px; background: #3a3a35; }
 .dual .fill { position: absolute; top: 14px; height: 4px; border-radius: 2px; background: var(--acc); }
