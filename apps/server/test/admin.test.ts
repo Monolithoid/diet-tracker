@@ -28,7 +28,7 @@ describe("administration", () => {
     const body = (await app.inject({ url: "/api/admin/users", headers: { cookie: admin.cookie } })).json() as { users: Record<string, unknown>[] };
     expect(body.users.map((u) => u.email)).toEqual([ADMIN, "alice@example.test"]);
     for (const u of body.users) {
-      expect(Object.keys(u).sort()).toEqual(["active", "createdAt", "email", "id", "lastLoginAt", "lastSeenAt", "name", "role"]);
+      expect(Object.keys(u).sort()).toEqual(["active", "avatar", "createdAt", "email", "id", "lastLoginAt", "lastSeenAt", "nickname", "role"].sort());
     }
   });
 

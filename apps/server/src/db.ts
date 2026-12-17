@@ -137,6 +137,11 @@ CREATE TABLE plan_settings (
   end_slot TEXT NOT NULL CHECK (end_slot IN ('breakfast', 'lunch', 'dinner'))
 );
 `,
+  // 8: what the admin page shows instead of the person's name
+  `
+ALTER TABLE users ADD COLUMN nickname TEXT;
+ALTER TABLE users ADD COLUMN avatar TEXT;
+`,
 ];
 
 /** `upTo` stops after that many migrations: only for tests that check an upgrade from an older database. */

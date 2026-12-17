@@ -15,7 +15,10 @@ export const meSchema = z.strictObject({
 export type Me = z.infer<typeof meSchema>;
 
 /** What the admin sees of an account. There is no field for content, by design. */
-export const adminUserSchema = meSchema.extend({
+export const adminUserSchema = meSchema.omit({ name: true }).extend({
+  /** Chosen by the admin: the person's real name is never shown here. */
+  nickname: z.string().nullable(),
+  avatar: z.string().nullable(),
   active: z.boolean(),
   createdAt: z.number(),
   lastLoginAt: z.number().nullable(),
@@ -32,6 +35,8 @@ export type Invite = z.infer<typeof inviteSchema>;
 export const userPatchSchema = z.strictObject({
   active: z.boolean().optional(),
   role: roleSchema.optional(),
+  nickname: z.string().trim().max(30).nullable().optional(),
+  avatar: z.string().trim().max(8).nullable().optional(),
 });
 export type UserPatch = z.infer<typeof userPatchSchema>;
 

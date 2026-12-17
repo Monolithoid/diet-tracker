@@ -142,3 +142,7 @@ button.icon.bad:hover { background: var(--bad); color: var(--fg); }
 button.icon.big { padding: .45rem .9rem; }
 button.icon.big .ico { width: 1.9rem; height: 1.9rem; stroke-width: 2.6; }
 .row-actions button.icon { padding: .3rem .5rem; }
+
+.nick { display: flex; gap: 0.4rem; }
+.nick input { min-width: 0; width: 9rem; }
+.nick .avatar-input { width: 3rem; text-align: center; }

@@ -25,6 +25,15 @@ export function mountAdminPanel(root: HTMLElement, me: Me) {
     }
   };
 
+  const nickCell = (u: AdminUser) => {
+    const avatar = el("input", { type: "text", class: "avatar-input", maxLength: 8, value: u.avatar ?? "", placeholder: "🙂", ariaLabel: "Avatar" });
+    const nick = el("input", { type: "text", maxLength: 30, value: u.nickname ?? "", placeholder: "surnom", ariaLabel: "Surnom" });
+    const save = () => void run(() => patchUser(u.id, { nickname: nick.value, avatar: avatar.value }));
+    avatar.onchange = save;
+    nick.onchange = save;
+    return el("div", { class: "nick" }, avatar, nick);
+  };
+
   const render = (users: AdminUser[]) => {
     const rows = users.map((u) => {
       const mine = u.id === me.id;
@@ -45,7 +54,7 @@ export function mountAdminPanel(root: HTMLElement, me: Me) {
         "tr",
         { class: u.active ? "" : "off" },
         el("td", {}, u.email, mine ? " (toi)" : ""),
-        el("td", {}, u.name ?? ""),
+        el("td", {}, nickCell(u)),
         el("td", {}, u.role === "admin" ? "admin" : "utilisateur"),
         el("td", {}, u.active ? "actif" : "désactivé"),
         el("td", {}, when(u.lastLoginAt)),
@@ -57,7 +66,7 @@ export function mountAdminPanel(root: HTMLElement, me: Me) {
       el(
         "table",
         {},
-        el("thead", {}, el("tr", {}, ...["E-mail", "Nom", "Rôle", "État", "Dernière connexion", "Dernière activité", ""].map((h) => el("th", {}, h)))),
+        el("thead", {}, el("tr", {}, ...["E-mail", "Avatar et surnom", "Rôle", "État", "Dernière connexion", "Dernière activité", ""].map((h) => el("th", {}, h)))),
         el("tbody", {}, ...rows),
       ),
     );

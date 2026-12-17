@@ -80,7 +80,7 @@ describe("who can reach the data", () => {
     await send(ctx, ctx.alice, "POST", "/api/stock/import", { doc: exampleStock, mode: "replace" });
     expect(((await send(ctx, ctx.admin, "GET", "/api/meals")).json() as Json).meals).toEqual([]); // the admin's own
     const users = (await send(ctx, ctx.admin, "GET", "/api/admin/users")).json() as Json;
-    for (const u of users.users) expect(Object.keys(u).sort()).toEqual(["active", "createdAt", "email", "id", "lastLoginAt", "lastSeenAt", "name", "role"]);
+    for (const u of users.users) expect(Object.keys(u).sort()).toEqual(["active", "avatar", "createdAt", "email", "id", "lastLoginAt", "lastSeenAt", "nickname", "role"]);
     expect(JSON.stringify(users)).not.toMatch(/riz|œuf|carotte/);
   });
 

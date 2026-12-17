@@ -79,7 +79,12 @@ export class Service {
   listUsers(): AdminUser[] {
     const rows = this.db.prepare("SELECT * FROM users ORDER BY created_at, email").all() as Row[];
     return rows.map((r) => ({
-      ...this.toUser(r),
+      id: String(r.id),
+      email: String(r.email),
+      role: r.role as Role,
+      active: Number(r.active) === 1,
+      nickname: r.nickname === null ? null : String(r.nickname),
+      avatar: r.avatar === null ? null : String(r.avatar),
       createdAt: Number(r.created_at),
       lastLoginAt: r.last_login_at === null ? null : Number(r.last_login_at),
       lastSeenAt: r.last_seen_at === null ? null : Number(r.last_seen_at),
@@ -87,10 +92,13 @@ export class Service {
   }
 
   /** Admin changes. An admin cannot change their own account, so one active admin always remains. */
-  updateUser(actorId: string, id: string, patch: { active?: boolean; role?: Role }): User {
-    if (actorId === id) throw new HttpError(400, "cannot_modify_self");
+  updateUser(actorId: string, id: string, patch: { active?: boolean; role?: Role; nickname?: string | null; avatar?: string | null }): User {
+    const own = actorId === id;
+    if (own && (patch.active !== undefined || patch.role !== undefined)) throw new HttpError(400, "cannot_modify_self");
     this.row(id);
     tx(this.db, () => {
+      if (patch.nickname !== undefined) this.db.prepare("UPDATE users SET nickname = ? WHERE id = ?").run(patch.nickname || null, id);
+      if (patch.avatar !== undefined) this.db.prepare("UPDATE users SET avatar = ? WHERE id = ?").run(patch.avatar || null, id);
       if (patch.role) this.db.prepare("UPDATE users SET role = ? WHERE id = ?").run(patch.role, id);
       if (patch.active !== undefined) {
         this.db.prepare("UPDATE users SET active = ? WHERE id = ?").run(patch.active ? 1 : 0, id);
