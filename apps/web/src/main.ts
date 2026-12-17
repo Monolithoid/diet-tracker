@@ -1,11 +1,12 @@
 import "./styles.css";
 import type { Me } from "@diet/shared";
 import { mountAdminPanel } from "./admin-panel";
-import { ApiError, deleteMe, getMe, logout, saveProfile } from "./api";
+import { getMe, logout } from "./api";
 import { el } from "./dom";
-import { icon, iconButton, type IconName } from "./icons";
+import { icon, type IconName } from "./icons";
 import { mountImportPanel } from "./import-panel";
 import { mountMealsPanel } from "./meals-panel";
+import { mountSettingsPanel } from "./settings-panel";
 import { mountShoppingPanel } from "./shopping-panel";
 import { mountStockPanel } from "./stock-panel";
 
@@ -50,69 +51,7 @@ function showLogin() {
   );
 }
 
-function profileBox(me: Me, onSaved: (m: Me) => void): HTMLElement {
-  const avatar = el("input", { type: "text", class: "avatar-input", maxLength: 8, value: me.avatar ?? "", placeholder: "🙂", ariaLabel: "Avatar (un emoji)" });
-  const nick = el("input", { type: "text", maxLength: 30, value: me.nickname ?? "", placeholder: "surnom", ariaLabel: "Surnom" });
-  const msg = el("p", { class: "status bad", role: "alert" });
-  const save = async () => {
-    msg.textContent = "";
-    try {
-      onSaved(await saveProfile(nick.value.trim() || null, avatar.value.trim() || null));
-    } catch {
-      msg.textContent = "Enregistrement impossible.";
-    }
-  };
-  avatar.onchange = () => void save();
-  nick.onchange = () => void save();
-  return el("div", { class: "profile" }, el("small", {}, "Surnom et avatar : c'est ce que voit l'administrateur"), el("div", { class: "nick" }, avatar, nick), msg);
-}
-
-function deleteAccountBox(me: Me): HTMLElement {
-  const input = el("input", {
-    type: "email",
-    placeholder: me.email,
-    ariaLabel: "Ton adresse e-mail pour confirmer",
-    autocomplete: "off",
-  });
-  const msg = el("p", { class: "status bad", role: "alert" });
-  const go = el(
-    "button",
-    { type: "submit", class: "danger" },
-    "Supprimer définitivement",
-  );
-  const form = el(
-    "form",
-    {},
-    el(
-      "p",
-      {},
-      `Cela efface ton compte et toutes tes données. Tape ton adresse (${me.email}) pour confirmer.`,
-    ),
-    input,
-    go,
-    msg,
-  );
-  form.onsubmit = async (ev) => {
-    ev.preventDefault();
-    try {
-      await deleteMe(input.value);
-      location.href = "/";
-    } catch (e) {
-      msg.textContent =
-        e instanceof ApiError && e.code === "last_admin"
-          ? "Tu es le dernier administrateur : nomme-en un autre d'abord."
-          : "Adresse incorrecte ou suppression impossible.";
-    }
-  };
-  return el(
-    "details",
-    { class: "delete" },
-    el("summary", {}, "Supprimer mon compte"),
-    form,
-  );
-}
-
-type Tab = "meals" | "stock" | "shopping" | "import" | "admin";
+type Tab = "meals" | "stock" | "shopping" | "import" | "settings" | "admin";
 
 function showApp(me: Me) {
   const ICONS: Record<Tab, IconName> = {
@@ -120,6 +59,7 @@ function showApp(me: Me) {
     stock: "stock",
     shopping: "cart",
     import: "import",
+    settings: "gear",
     admin: "admin",
   };
   const tabs: [Tab, string][] = [
@@ -127,6 +67,7 @@ function showApp(me: Me) {
     ["stock", "Stock"],
     ["shopping", "Courses"],
     ["import", "Importer"],
+    ["settings", "Réglages"],
     ...(me.role === "admin"
       ? ([["admin", "Administration"]] as [Tab, string][])
       : []),
@@ -171,19 +112,6 @@ function showApp(me: Me) {
     return [id, b] as const;
   });
   const who = el("span", { class: "who" });
-  const gear = iconButton("gear", "Réglages", { cls: "ghost" });
-  const panel = profileBox(me, (m) => {
-    Object.assign(me, m);
-    fillWho();
-  });
-  panel.append(deleteAccountBox(me));
-  panel.hidden = true;
-  gear.setAttribute("aria-expanded", "false");
-  gear.onclick = () => {
-    panel.hidden = !panel.hidden;
-    gear.setAttribute("aria-expanded", String(!panel.hidden));
-  };
-  const settings = el("div", { class: "settings" }, el("div", { class: "who-row" }, who, gear), panel);
   const fillWho = () =>
     who.replaceChildren(
       ...(me.picture ? [el("img", { class: "photo", src: me.picture, alt: "", referrerPolicy: "no-referrer" })] : []),
@@ -207,7 +135,7 @@ function showApp(me: Me) {
       "div",
       { class: "account" },
       who,
-      settings,
+      who,
       out,
     ),
     el("small", {}, "Suggestions générales, pas un avis médical."),
@@ -233,6 +161,11 @@ function showApp(me: Me) {
     main.replaceChildren();
     if (tab === "admin") mountAdminPanel(main, me);
     else if (tab === "import") mountImportPanel(main);
+    else if (tab === "settings")
+      mountSettingsPanel(main, me, (m) => {
+        Object.assign(me, m);
+        fillWho();
+      });
     else if (tab === "stock") mountStockPanel(main);
     else if (tab === "shopping") mountShoppingPanel(main);
     else mountMealsPanel(main);

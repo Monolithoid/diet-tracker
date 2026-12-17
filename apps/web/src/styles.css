@@ -148,6 +148,4 @@ button.icon.big .ico { width: 1.9rem; height: 1.9rem; stroke-width: 2.6; }
 .nick .avatar-input { width: 3rem; text-align: center; }
 .who { display: flex; align-items: center; gap: .5rem; }
 .photo { width: 2rem; height: 2rem; border-radius: 50%; }
-.who-row { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
-.settings { display: grid; gap: .5rem; }
 .profile { display: grid; gap: .75rem; }
