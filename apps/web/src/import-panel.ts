@@ -61,7 +61,7 @@ function saveBox(value: ImportDoc): HTMLElement {
       const no = el("button", { type: "button", class: "ghost" }, "Annuler");
       yes.onclick = () => void run("replace");
       no.onclick = () => confirm.replaceChildren();
-      confirm.replaceChildren(el("p", {}, "Cela efface tous tes repas actuels et les remplace par ce document. Ton historique « fait » est gardé."), yes, no);
+      confirm.replaceChildren(el("p", {}, "Cela efface tous tes repas actuels (et donc le plan de la semaine) et les remplace par ce document. Ton historique « fait » est gardé."), yes, no);
     };
     box.append(el("p", { class: "actions" }, add, replace), confirm, el("p", { class: "note" }, "« Ajouter » garde tes repas : un repas du même nom est laissé tel quel. « Remplacer » repart de ce document."));
   } else {

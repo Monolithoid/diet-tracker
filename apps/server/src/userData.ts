@@ -3,7 +3,15 @@ import {
   normName,
   SLOTS,
   type Ingredient,
+  type BuyResponse,
   type DoneResponse,
+  generatePlan,
+  shoppingList,
+  addDays,
+  PLAN_DAYS,
+  type PlanEntry,
+  type ShoppingLine,
+  type Unit,
   type Missing,
   type MealsDoc,
   type MealsImportMode,
@@ -22,6 +30,9 @@ export const MAX_MEALS = 500;
 export const MAX_STOCK_ITEMS = 1000;
 /** Same bound as the format: what is stored must always be exportable and importable again. */
 export const MAX_QUANTITY = 100000;
+/** A plan is a week; this only stops a runaway client. */
+export const MAX_PLAN_ENTRIES = 200;
+export const MAX_CHECKS = 1000;
 
 type Row = Record<string, unknown>;
 /** Quantities are rounded after every calculation: 0.1 + 0.2 must stay 0.3. */
@@ -146,8 +157,123 @@ export class UserData {
       this.db
         .prepare("INSERT INTO meal_log (id, user_id, meal_name, name_key, slot, day, done_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
         .run(randomUUID(), this.userId, String(meal.name), String(meal.name_key), slot, day, this.now());
+      // Whatever was planned for that slot, this is what was eaten: the slot is settled with this meal.
+      this.db.prepare("UPDATE plan_entries SET meal_id = ?, done = 1 WHERE user_id = ? AND day = ? AND slot = ?").run(mealId, this.userId, day, slot);
     });
     return { missing };
+  }
+
+  // ---- Plan ----
+
+  /** The plan for the 7 days from `from`. */
+  planEntries(from: string): PlanEntry[] {
+    const rows = this.db
+      .prepare(
+        `SELECT e.day, e.slot, e.meal_id, e.done, m.name FROM plan_entries e JOIN meals m ON m.id = e.meal_id AND m.user_id = e.user_id
+         WHERE e.user_id = ? AND e.day >= ? AND e.day <= ? ORDER BY e.day, e.slot`,
+      )
+      .all(this.userId, from, addDays(from, PLAN_DAYS - 1)) as Row[];
+    const order = (s: string) => SLOTS.indexOf(s as Slot);
+    return rows
+      .map((r) => ({ day: String(r.day), slot: r.slot as Slot, mealId: String(r.meal_id), mealName: String(r.name), done: Number(r.done) === 1 }))
+      .sort((a, b) => a.day.localeCompare(b.day) || order(a.slot) - order(b.slot));
+  }
+
+  /**
+   * A new plan for the week: settled (done) slots stay, the others are planned again from the stock and the
+   * journal, and older days are dropped. One transaction.
+   */
+  generatePlan(from: string): PlanEntry[] {
+    tx(this.db, () => {
+      const last = addDays(from, PLAN_DAYS - 1);
+      const fixed = this.planEntries(from).filter((e) => e.done);
+      this.db.prepare("DELETE FROM plan_entries WHERE user_id = ? AND (day < ? OR (day <= ? AND done = 0))").run(this.userId, from, last);
+      const drafts = generatePlan({ meals: this.listMeals(), stock: this.listStock(), from, lastDone: this.lastDone(from), fixed });
+      for (const d of drafts) this.db.prepare("INSERT INTO plan_entries (id, user_id, day, slot, meal_id, done) VALUES (?, ?, ?, ?, ?, 0)").run(randomUUID(), this.userId, d.day, d.slot, d.mealId);
+    });
+    return this.planEntries(from);
+  }
+
+  /** Puts a meal of the person in a slot of the plan (replacing what was there). */
+  setPlanEntry(day: string, slot: Slot, mealId: string, from: string) {
+    tx(this.db, () => {
+      this.db.prepare("DELETE FROM plan_entries WHERE user_id = ? AND day < ?").run(this.userId, from); // past days are never shown again
+      this.refuseIfDone(day, slot);
+      if (!this.db.prepare("SELECT 1 FROM meals WHERE id = ? AND user_id = ?").get(mealId, this.userId)) throw new HttpError(404, "meal_not_found");
+      this.db
+        .prepare("INSERT INTO plan_entries (id, user_id, day, slot, meal_id, done) VALUES (?, ?, ?, ?, ?, 0) ON CONFLICT (user_id, day, slot) DO UPDATE SET meal_id = excluded.meal_id, done = 0")
+        .run(randomUUID(), this.userId, day, slot, mealId);
+      const n = this.db.prepare("SELECT COUNT(*) AS n FROM plan_entries WHERE user_id = ?").get(this.userId) as { n: number };
+      if (n.n > MAX_PLAN_ENTRIES) throw new HttpError(409, "too_many_entries");
+    });
+  }
+
+  /** A settled (done) slot is history: the plan does not change it. */
+  private refuseIfDone(day: string, slot: Slot) {
+    if (this.db.prepare("SELECT 1 FROM plan_entries WHERE user_id = ? AND day = ? AND slot = ? AND done = 1").get(this.userId, day, slot)) throw new HttpError(409, "entry_done");
+  }
+
+  removePlanEntry(day: string, slot: Slot) {
+    this.refuseIfDone(day, slot);
+    const r = this.db.prepare("DELETE FROM plan_entries WHERE user_id = ? AND day = ? AND slot = ?").run(this.userId, day, slot);
+    if (Number(r.changes) === 0) throw new HttpError(404, "entry_not_found");
+  }
+
+  // ---- Shopping ----
+
+  /** What is missing for the meals of the week not yet done, minus the stock; with the ticked lines. */
+  shopping(from: string): ShoppingLine[] {
+    const byId = new Map(this.listMeals().map((m) => [m.id, m]));
+    const planned = this.planEntries(from).filter((e) => !e.done).flatMap((e) => byId.get(e.mealId) ?? []);
+    const ticked = new Set((this.db.prepare("SELECT name_key, unit FROM shopping_checks WHERE user_id = ?").all(this.userId) as Row[]).map((r) => `${r.name_key}|${r.unit}`));
+    const list = shoppingList(planned, this.listStock());
+    // A tick only lives as long as its line: a line that went away (plan changed, stock enough) loses its tick.
+    const live = new Set(list.map((i) => `${normName(i.name)}|${i.unit}`));
+    for (const k of ticked) {
+      if (live.has(k)) continue;
+      const [nameKey, unit] = k.split("|") as [string, string];
+      this.db.prepare("DELETE FROM shopping_checks WHERE user_id = ? AND name_key = ? AND unit = ?").run(this.userId, nameKey, unit);
+    }
+    return list.map((i) => ({ ...i, checked: ticked.has(`${normName(i.name)}|${i.unit}`) }));
+  }
+
+  setCheck(name: string, unit: Unit, checked: boolean) {
+    if (!checked) {
+      this.db.prepare("DELETE FROM shopping_checks WHERE user_id = ? AND name_key = ? AND unit = ?").run(this.userId, normName(name), unit);
+      return;
+    }
+    tx(this.db, () => {
+      this.db.prepare("INSERT OR IGNORE INTO shopping_checks (user_id, name_key, unit) VALUES (?, ?, ?)").run(this.userId, normName(name), unit);
+      const n = this.db.prepare("SELECT COUNT(*) AS n FROM shopping_checks WHERE user_id = ?").get(this.userId) as { n: number };
+      if (n.n > MAX_CHECKS) throw new HttpError(409, "too_many_entries");
+    });
+  }
+
+  /** The ticked lines go into the stock (the missing quantity), and are unticked. One transaction. */
+  buyChecked(from: string): BuyResponse {
+    const skipped: { name: string; reason: string }[] = [];
+    let bought = 0;
+    tx(this.db, () => {
+      for (const item of this.shopping(from).filter((l) => l.checked)) {
+        const row = this.stockRow(normName(item.name));
+        if (item.quantity > MAX_QUANTITY) {
+          skipped.push({ name: item.name, reason: `la quantité dépasserait ${MAX_QUANTITY} ${unitLabel(item.unit)}` });
+          continue;
+        }
+        if (!row) this.insertStock(item);
+        else if (row.unit !== item.unit) {
+          skipped.push({ name: item.name, reason: `déjà au stock en ${unitLabel(String(row.unit))}, pas en ${unitLabel(item.unit)} (pas de conversion)` });
+          continue;
+        } else if (round3(Number(row.quantity) + item.quantity) > MAX_QUANTITY) {
+          skipped.push({ name: item.name, reason: `le total dépasserait ${MAX_QUANTITY} ${unitLabel(item.unit)}` });
+          continue;
+        } else this.db.prepare("UPDATE stock_items SET quantity = ?, updated_at = ? WHERE id = ? AND user_id = ?").run(round3(Number(row.quantity) + item.quantity), this.now(), String(row.id), this.userId);
+        this.db.prepare("DELETE FROM shopping_checks WHERE user_id = ? AND name_key = ? AND unit = ?").run(this.userId, normName(item.name), item.unit);
+        bought++;
+      }
+      this.checkStockSize();
+    });
+    return { bought, skipped };
   }
 
   // ---- Stock ----

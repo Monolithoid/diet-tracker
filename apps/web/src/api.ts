@@ -1,4 +1,4 @@
-import type { AdminUser, DoneResponse, Ingredient, Slot, SuggestionResponse, MealsDoc, MealsImportResult, Me, StockDoc, StockImportMode, StockImportResult, StoredMeal, StoredStockItem } from "@diet/shared";
+import type { AdminUser, BuyResponse, DoneResponse, PlanEntry, ShoppingLine, Unit, Ingredient, Slot, SuggestionResponse, MealsDoc, MealsImportResult, Me, StockDoc, StockImportMode, StockImportResult, StoredMeal, StoredStockItem } from "@diet/shared";
 
 export class ApiError extends Error {
   constructor(
@@ -53,3 +53,11 @@ export const deleteStock = (id: string) => call<Items>("DELETE", `/api/stock/${e
 
 export const getSuggestion = (slot: Slot, day: string) => call<SuggestionResponse>("GET", `/api/suggestion?slot=${slot}&day=${day}`);
 export const markDone = (id: string, slot: Slot, day: string) => call<DoneResponse>("POST", `/api/meals/${encodeURIComponent(id)}/done`, { slot, day });
+
+export const getPlan = (from: string) => call<{ entries: PlanEntry[] }>("GET", `/api/plan?from=${from}`);
+export const generatePlan = (from: string) => call<{ entries: PlanEntry[] }>("POST", "/api/plan/generate", { from });
+export const setPlanEntry = (day: string, slot: Slot, mealId: string, from: string) => call<{ ok: true }>("PUT", `/api/plan/${day}/${slot}`, { mealId, from });
+export const removePlanEntry = (day: string, slot: Slot) => call<{ ok: true }>("DELETE", `/api/plan/${day}/${slot}`);
+export const getShopping = (from: string) => call<{ lines: ShoppingLine[] }>("GET", `/api/shopping?from=${from}`);
+export const checkShopping = (name: string, unit: Unit, checked: boolean) => call<{ ok: true }>("PUT", "/api/shopping/check", { name, unit, checked });
+export const buyChecked = (from: string) => call<BuyResponse>("POST", "/api/shopping/buy", { from });

@@ -132,3 +132,117 @@ describe("suggest", () => {
     expect(suggest({ ...base, meals })).toHaveLength(MAX_CANDIDATES);
   });
 });
+
+import { addDays, consume, generatePlan, isPlanDay, shoppingList } from "../src";
+
+describe("days", () => {
+  it("adds days across months, years and leap days", () => {
+    expect(addDays("2026-12-30", 3)).toBe("2027-01-02");
+    expect(addDays("2028-02-28", 1)).toBe("2028-02-29");
+    expect(addDays("2026-03-01", -1)).toBe("2026-02-28");
+    expect(addDays("2026-12-17", 0)).toBe("2026-12-17");
+  });
+  it("only accepts plausible plan days", () => {
+    expect(isPlanDay("2026-12-17")).toBe(true);
+    for (const d of ["2019-12-31", "2101-01-01", "9999-12-31", "2026-02-30"]) expect(isPlanDay(d), d).toBe(false);
+  });
+});
+
+describe("consume", () => {
+  it("takes the ingredients out, floors at 0, keeps the line and leaves other units alone", () => {
+    const s: PlannerStockItem[] = [{ name: "riz", quantity: 50, unit: "g" }, { name: "lait", quantity: 100, unit: "ml" }, { name: "œuf", quantity: 4, unit: "piece" }];
+    const out = consume(s, meal("a", [["RIZ", 80, "g"], ["lait", 1, "piece"], ["œuf", 1, "piece"]]));
+    expect(out.map((x) => [x.name, x.quantity])).toEqual([["riz", 0], ["lait", 100], ["œuf", 3]]);
+    expect(s[0]!.quantity).toBe(50); // the input is not changed
+  });
+});
+
+describe("generatePlan", () => {
+  const meals = [
+    meal("flocons", [["flocons", 50, "g"]], ["breakfast"]),
+    meal("riz", [["riz", 80, "g"]], ["lunch", "dinner"]),
+    meal("pates", [["pâtes", 90, "g"]], ["lunch", "dinner"]),
+    meal("soupe", [["bouillon", 200, "ml"]], ["dinner"]),
+  ];
+  const full: PlannerStockItem[] = [{ name: "flocons", quantity: 1000, unit: "g" }, { name: "riz", quantity: 1000, unit: "g" }, { name: "pâtes", quantity: 1000, unit: "g" }, { name: "bouillon", quantity: 2000, unit: "ml" }];
+  const plan = (o: Partial<Parameters<typeof generatePlan>[0]> = {}) => generatePlan({ meals, stock: full, from: "2026-12-17", lastDone: {}, ...o });
+
+  it("fills 7 days, three slots, only with meals of the slot, in time order", () => {
+    const p = plan();
+    expect(p).toHaveLength(21);
+    expect(p[0]).toMatchObject({ day: "2026-12-17", slot: "breakfast" });
+    expect(p.at(-1)).toMatchObject({ day: "2026-12-23", slot: "dinner" });
+    const byId = new Map(meals.map((m) => [m.id, m]));
+    for (const e of p) expect(byId.get(e.mealId)!.slots).toContain(e.slot);
+  });
+
+  it("is deterministic", () => {
+    expect(plan()).toEqual(plan({ meals: [...meals].reverse() }));
+  });
+
+  it("spreads the meals: never the same one for lunch and dinner of a day, and a different one for each slot in a row", () => {
+    const p = plan();
+    for (let d = 0; d < 7; d++) {
+      const day = addDays("2026-12-17", d);
+      const at = (slot: string) => p.find((e) => e.day === day && e.slot === slot)!.mealId;
+      expect(at("lunch"), day).not.toBe(at("dinner"));
+    }
+    const first3 = p.filter((e) => e.slot === "dinner").slice(0, 3).map((e) => e.mealId);
+    expect(new Set(first3).size).toBe(3); // three dinners, three different meals (the 3-day rule)
+  });
+
+  it("spreads the meals even when only one of them can be cooked from the stock", () => {
+    const three = [meal("pates", [["pâtes", 90, "g"]], ["lunch", "dinner"]), meal("soupe", [["bouillon", 200, "ml"]], ["lunch", "dinner"]), meal("salade", [["salade", 100, "g"]], ["lunch", "dinner"])];
+    const p = generatePlan({ meals: three, stock: [{ name: "pâtes", quantity: 1000, unit: "g" }], from: "2026-12-17", lastDone: {} }).filter((e) => e.slot !== "breakfast");
+    expect(new Set(p.slice(0, 3).map((e) => e.mealId)).size).toBe(3); // not pâtes three times in a row
+    for (let i = 1; i < p.length; i++) expect(p[i]!.mealId, `entry ${i}`).not.toBe(p[i - 1]!.mealId);
+  });
+
+  it("a single proposal still puts a feasible meal first, the plan puts rotation first", () => {
+    const m = [meal("a-cooked-today", [["riz", 1, "g"]]), meal("b-fresh-but-missing", [["sel", 1, "g"]])];
+    const input = { meals: m, stock, slot: "lunch" as const, day: "2026-12-17", lastDone: { "a-cooked-today": "2026-12-17" } };
+    expect(names(suggest(input))).toEqual(["a-cooked-today", "b-fresh-but-missing"]);
+    expect(names(suggest({ ...input, rotationFirst: true }))).toEqual(["b-fresh-but-missing", "a-cooked-today"]);
+  });
+
+  it("still plans with an empty stock (nothing is forbidden)", () => {
+    expect(plan({ stock: [] })).toHaveLength(21);
+  });
+
+  it("uses the stock first: a meal that cannot be cooked comes after the ones that can", () => {
+    const only: PlannerStockItem[] = [{ name: "pâtes", quantity: 90, unit: "g" }];
+    const first = plan({ stock: only }).find((e) => e.slot === "lunch" && e.day === "2026-12-17");
+    expect(first!.mealId).toBe("id-pates");
+  });
+
+  it("leaves settled slots alone and plans around a meal done recently", () => {
+    const p = plan({ fixed: [{ day: "2026-12-17", slot: "breakfast" }, { day: "2026-12-17", slot: "lunch" }], lastDone: { riz: "2026-12-17" } });
+    expect(p).toHaveLength(19);
+    expect(p.some((e) => e.day === "2026-12-17" && (e.slot === "breakfast" || e.slot === "lunch"))).toBe(false);
+    expect(p.find((e) => e.day === "2026-12-17" && e.slot === "dinner")!.mealId).not.toBe("id-riz"); // done today
+  });
+
+  it("skips a slot for which there is no meal", () => {
+    expect(plan({ meals: [meal("riz", [["riz", 80, "g"]], ["lunch"])] })).toHaveLength(7);
+  });
+});
+
+describe("shoppingList", () => {
+  const stock: PlannerStockItem[] = [{ name: "riz", quantity: 100, unit: "g" }, { name: "lait", quantity: 1000, unit: "ml" }, { name: "œuf", quantity: 0, unit: "piece" }];
+  it("is the sum of the meals minus the stock, only what is short, sorted", () => {
+    const list = shoppingList([meal("a", [["riz", 80, "g"], ["œuf", 2, "piece"], ["sel", 1, "g"]]), meal("b", [["Riz", 80, "g"], ["lait", 300, "ml"], ["œuf", 1, "piece"]])], stock);
+    expect(list).toEqual([
+      { name: "œuf", quantity: 3, unit: "piece" },
+      { name: "riz", quantity: 60, unit: "g" },
+      { name: "sel", quantity: 1, unit: "g" },
+    ]);
+  });
+  it("does not count a stock in another unit, and keeps decimals clean", () => {
+    expect(shoppingList([meal("a", [["lait", 2, "piece"]])], stock)).toEqual([{ name: "lait", quantity: 2, unit: "piece" }]);
+    expect(shoppingList([meal("a", [["sucre", 0.1, "g"]]), meal("b", [["sucre", 0.2, "g"]])], [])).toEqual([{ name: "sucre", quantity: 0.3, unit: "g" }]);
+  });
+  it("is empty when everything is in stock", () => {
+    expect(shoppingList([meal("a", [["riz", 100, "g"]])], stock)).toEqual([]);
+    expect(shoppingList([], stock)).toEqual([]);
+  });
+});

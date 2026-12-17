@@ -1,5 +1,11 @@
 import {
   addStockBodySchema,
+  buyBodySchema,
+  generatePlanBodySchema,
+  planPutBodySchema,
+  planQuerySchema,
+  planSlotParamsSchema,
+  shoppingCheckBodySchema,
   doneBodySchema,
   formatIssue,
   suggest,
@@ -61,6 +67,38 @@ export function registerDataRoutes(app: FastifyInstance, db: DB, now: () => numb
     const body = parse(doneBodySchema, req.body);
     return data(req).markDone(req.params.id, body.slot, body.day);
   });
+
+  // ---- Plan of the week and shopping list (the browser says which day is today) ----
+
+  app.get("/api/plan", async (req) => ({ entries: data(req).planEntries(parse(planQuerySchema, req.query).from) }));
+
+  app.post("/api/plan/generate", async (req) => {
+    const { from } = parse(generatePlanBodySchema, req.body);
+    return { entries: data(req).generatePlan(from) };
+  });
+
+  app.put<{ Params: { day: string; slot: string } }>("/api/plan/:day/:slot", async (req) => {
+    const p = parse(planSlotParamsSchema, req.params);
+    const body = parse(planPutBodySchema, req.body);
+    data(req).setPlanEntry(p.day, p.slot, body.mealId, body.from);
+    return { ok: true };
+  });
+
+  app.delete<{ Params: { day: string; slot: string } }>("/api/plan/:day/:slot", async (req) => {
+    const p = parse(planSlotParamsSchema, req.params);
+    data(req).removePlanEntry(p.day, p.slot);
+    return { ok: true };
+  });
+
+  app.get("/api/shopping", async (req) => ({ lines: data(req).shopping(parse(planQuerySchema, req.query).from) }));
+
+  app.put("/api/shopping/check", async (req) => {
+    const b = parse(shoppingCheckBodySchema, req.body);
+    data(req).setCheck(b.name, b.unit, b.checked);
+    return { ok: true };
+  });
+
+  app.post("/api/shopping/buy", async (req) => data(req).buyChecked(parse(buyBodySchema, req.body).from));
 
   app.get("/api/stock", async (req) => ({ items: data(req).listStock() }));
 
