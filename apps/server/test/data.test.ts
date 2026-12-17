@@ -644,3 +644,103 @@ describe("plan and shopping", () => {
     expect(last).toBe(409);
   });
 });
+
+describe("editing a meal and liking it", () => {
+  const DAY = "2026-12-17";
+  const setup = async () => {
+    const ctx = await people();
+    const imp = (await send(ctx, ctx.alice, "POST", "/api/meals/import", { mode: "add", doc: {
+      format: "diet-tracker/meals@1",
+      meals: [
+        { name: "Riz sauté", slots: ["lunch"], ingredients: [{ name: "riz", quantity: 80, unit: "g" }, { name: "œuf", quantity: 2, unit: "piece" }] },
+        { name: "Pâtes", slots: ["lunch", "dinner"], ingredients: [{ name: "pâtes", quantity: 90, unit: "g" }] },
+      ],
+    } })).json() as Json;
+    const id = (n: string) => imp.meals.find((m: Json) => m.name === n).id as string;
+    const edit = (cookie: string, mealId: string, meal: Json | null, extra: Json = {}) =>
+      send(ctx, cookie, "PUT", `/api/meals/${mealId}`, { doc: { format: "diet-tracker/meals@1", meals: meal ? [meal] : [] , ...extra } });
+    const list = async (cookie = ctx.alice) => ((await send(ctx, cookie, "GET", "/api/meals")).json() as Json).meals as Json[];
+    return { ...ctx, id, edit, list };
+  };
+  const riz = (over: Json = {}) => ({ name: "Riz cantonais", slots: ["lunch", "dinner"], ingredients: [{ name: "riz", quantity: 100, unit: "g" }, { name: "petit pois", quantity: 50, unit: "g" }], ...over });
+
+  it("rewrites a meal in place: new name, moments and ingredients, same id", async () => {
+    const t = await setup();
+    const r = await t.edit(t.alice, t.id("Riz sauté"), riz());
+    expect(r.statusCode).toBe(200);
+    const m = ((r.json() as Json).meals as Json[]).find((x) => x.id === t.id("Riz sauté"))!;
+    expect(m).toMatchObject({ name: "Riz cantonais", slots: ["lunch", "dinner"], liked: false });
+    expect(m.ingredients.map((i: Json) => i.name)).toEqual(["riz", "petit pois"]); // order kept, the egg is gone
+    expect((t.db.prepare("SELECT COUNT(*) AS n FROM meal_ingredients").get() as { n: number }).n).toBe(3); // 2 + 1, no orphan
+    expect(await t.list()).toHaveLength(2);
+  });
+
+  it("keeps what points at the meal: the plan, the 'j'aime', and the history follows the new name", async () => {
+    const t = await setup();
+    const rizId = t.id("Riz sauté");
+    await send(t, t.alice, "PUT", `/api/plan/${DAY}/lunch`, { mealId: rizId, from: DAY });
+    await send(t, t.alice, "PUT", `/api/meals/${rizId}/like`, { liked: true });
+    await send(t, t.alice, "POST", `/api/meals/${rizId}/done`, { slot: "lunch", day: "2026-12-16" });
+    await t.edit(t.alice, rizId, riz());
+    const plan = ((await send(t, t.alice, "GET", `/api/plan?from=${DAY}`)).json() as Json).entries as Json[];
+    expect(plan).toMatchObject([{ slot: "lunch", mealId: rizId, mealName: "Riz cantonais" }]);
+    expect((await t.list()).find((m) => m.id === rizId)!.liked).toBe(true);
+    const s = ((await send(t, t.alice, "GET", `/api/suggestion?slot=lunch&day=${DAY}`)).json() as Json).candidates as Json[];
+    expect(s.find((c) => c.meal.id === rizId)).toMatchObject({ lastDone: "2026-12-16", recent: true }); // still remembered under the new name
+  });
+
+  it("refuses a name another meal already has, and changes nothing", async () => {
+    const t = await setup();
+    const r = await t.edit(t.alice, t.id("Riz sauté"), riz({ name: "pâtes" }));
+    expect([r.statusCode, r.json()]).toEqual([409, { error: "name_taken" }]);
+    expect((await t.list()).map((m) => m.name)).toEqual(["Pâtes", "Riz sauté"]);
+    expect((await t.edit(t.alice, t.id("Riz sauté"), riz({ name: "RIZ SAUTÉ" }))).statusCode).toBe(200); // its own name, other case: fine
+  });
+
+  it("checks the document like an import, and wants exactly one meal", async () => {
+    const t = await setup();
+    const bad = await t.edit(t.alice, t.id("Pâtes"), riz({ slots: ["brunch"], ingredients: [{ name: "x", quantity: -1, unit: "g" }] }));
+    expect(bad.statusCode).toBe(400);
+    expect((bad.json() as Json).error).toBe("invalid_document");
+    expect(((bad.json() as Json).detail as string[]).length).toBeGreaterThan(0);
+    expect((await t.edit(t.alice, t.id("Pâtes"), null)).statusCode).toBe(400); // no meal
+    const two = { format: "diet-tracker/meals@1", meals: [riz(), riz({ name: "Autre" })] };
+    expect((await send(t, t.alice, "PUT", `/api/meals/${t.id("Pâtes")}`, { doc: two })).statusCode).toBe(400);
+    expect((await send(t, t.alice, "PUT", `/api/meals/${t.id("Pâtes")}`, { doc: two, extra: 1 })).statusCode).toBe(400);
+    expect((await t.list()).map((m) => m.name)).toEqual(["Pâtes", "Riz sauté"]); // untouched
+  });
+
+  it("is only for the signed-in person's own meals", async () => {
+    const t = await setup();
+    expect((await t.edit(t.bob, t.id("Pâtes"), riz())).statusCode).toBe(404);
+    expect((await send(t, t.bob, "PUT", `/api/meals/${t.id("Pâtes")}/like`, { liked: true })).statusCode).toBe(404);
+    expect((await t.edit(t.alice, "no-such-meal", riz())).statusCode).toBe(404);
+    expect((await t.app.inject({ method: "PUT", url: `/api/meals/${t.id("Pâtes")}`, payload: {} } as never)).statusCode).toBe(401);
+    expect((await t.list()).find((m) => m.name === "Pâtes")!.liked).toBe(false);
+  });
+
+  it("a liked meal comes first among equals, and survives replacing all meals", async () => {
+    const t = await setup();
+    const url = `/api/suggestion?slot=lunch&day=${DAY}`;
+    const order = async () => (((await send(t, t.alice, "GET", url)).json() as Json).candidates as Json[]).map((c) => c.meal.name);
+    await send(t, t.alice, "POST", "/api/stock/import", { mode: "replace", doc: stock([["riz", 500, "g"], ["œuf", 4, "piece"], ["pâtes", 500, "g"]]) });
+    expect(await order()).toEqual(["Pâtes", "Riz sauté"]); // alphabetical when nothing else tells them apart
+    await send(t, t.alice, "PUT", `/api/meals/${t.id("Riz sauté")}/like`, { liked: true });
+    expect(await order()).toEqual(["Riz sauté", "Pâtes"]);
+    const swapped = ((await send(t, t.alice, "PUT", `/api/meals/${t.id("Riz sauté")}/like`, { liked: false })).json() as Json).meals;
+    expect(swapped.find((m: Json) => m.name === "Riz sauté").liked).toBe(false);
+    await send(t, t.alice, "PUT", `/api/meals/${t.id("Pâtes")}/like`, { liked: true });
+    await send(t, t.alice, "POST", "/api/meals/import", { mode: "replace", doc: meals(["pâtes", "Soupe"]) });
+    const after = await t.list();
+    expect(after.map((m) => [m.name, m.liked])).toEqual([["pâtes", true], ["Soupe", false]]);
+    expect((await send(t, t.alice, "PUT", `/api/meals/${after[0]!.id}/like`, { liked: "yes" })).statusCode).toBe(400);
+  });
+
+  it("a feasible meal still comes before a liked one that cannot be cooked", async () => {
+    const t = await setup();
+    await send(t, t.alice, "POST", "/api/stock/import", { mode: "replace", doc: stock([["pâtes", 500, "g"]]) });
+    await send(t, t.alice, "PUT", `/api/meals/${t.id("Riz sauté")}/like`, { liked: true });
+    const c = (((await send(t, t.alice, "GET", `/api/suggestion?slot=lunch&day=${DAY}`)).json() as Json).candidates as Json[]).map((x) => x.meal.name);
+    expect(c).toEqual(["Pâtes", "Riz sauté"]);
+  });
+});

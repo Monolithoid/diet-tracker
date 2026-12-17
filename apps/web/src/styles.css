@@ -84,15 +84,31 @@ td input[type=number] { width: 7rem; margin: 0; }
 .suggest h2, h2 { margin-top: 0; }
 .lack-list { padding-left: 1.2rem; }
 
-.plan-day { margin-bottom: 1rem; }
-.plan-day h3 { margin: .75rem 0 .25rem; }
-.plan-day h3::first-letter { text-transform: uppercase; }
-.plan-row { display: flex; gap: .5rem; align-items: center; margin: .25rem 0; flex-wrap: wrap; }
-.plan-slot { width: 8.5rem; color: var(--mute); }
-.plan-row select { flex: 1; min-width: 12rem; margin: 0; }
 .plan-done { color: var(--acc); font-weight: 700; }
 .shopping { list-style: none; padding: 0; }
 .shopping li { padding: .35rem 0; border-bottom: 1px solid var(--line); }
 .shopping label { display: flex; gap: .5rem; align-items: center; cursor: pointer; }
 .shopping input[type=checkbox] { width: 1.3rem; height: 1.3rem; margin: 0; }
 .period { margin: 1.5rem 0 .5rem; border-bottom: 1px solid var(--line); padding-bottom: .25rem; }
+
+/* Meals: one row per period, sliding sideways */
+.period-block { margin-bottom: 1rem; }
+.period-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; border-bottom: 1px solid var(--line); margin: 1.5rem 0 .5rem; }
+.period-head .period { margin: 0; border: 0; padding: 0; }
+.slides button { padding: .2rem .7rem; font-size: 1.2rem; line-height: 1; margin-left: .25rem; }
+.meals-row { display: flex; gap: .75rem; overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: .5rem; -webkit-overflow-scrolling: touch; }
+.meals-row .meal { flex: 0 0 min(19rem, 82vw); scroll-snap-align: start; }
+.meals-row .meal.editing { flex-basis: min(34rem, 92vw); }
+.meal-head { display: flex; justify-content: space-between; align-items: flex-start; gap: .5rem; }
+.meal-head h4 { margin: 0; }
+.like { background: transparent; border: 1px solid var(--line); color: var(--mute); padding: .15rem .55rem; font-size: 1.2rem; line-height: 1.2; margin: 0; }
+.like.on { color: var(--acc); border-color: var(--acc); }
+
+/* Plan: days across, the three meals down */
+.plan-table table { border-collapse: collapse; min-width: 100%; }
+.plan-table th, .plan-table td { white-space: nowrap; padding: .3rem .35rem; border: 1px solid var(--line); text-align: left; vertical-align: top; }
+.plan-table thead th { text-transform: capitalize; }
+.plan-table th.today { color: var(--bg); background: var(--acc); }
+.plan-table tbody th { position: sticky; left: 0; background: var(--bg); color: var(--mute); z-index: 1; }
+.plan-table select { width: 9.5rem; margin: 0; font-size: .85rem; }
+.plan-table td.done select { opacity: .8; }

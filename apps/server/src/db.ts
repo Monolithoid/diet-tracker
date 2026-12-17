@@ -123,6 +123,10 @@ CREATE TABLE shopping_checks (
   PRIMARY KEY (user_id, name_key, unit)
 );
 `,
+  // 6: "j'aime bien": a meal the person likes is proposed first among equals
+  `
+ALTER TABLE meals ADD COLUMN liked INTEGER NOT NULL DEFAULT 0 CHECK (liked IN (0, 1));
+`,
 ];
 
 /** `upTo` stops after that many migrations: only for tests that check an upgrade from an older database. */

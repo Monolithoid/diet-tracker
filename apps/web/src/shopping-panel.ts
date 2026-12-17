@@ -3,6 +3,7 @@ import { buyChecked, checkShopping, generatePlan, getMeals, getPlan, getShopping
 import { el } from "./dom";
 import { errorText, nowDay, qty, SLOT_FR } from "./shared-ui";
 
+const shortDay = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric" });
 const dayLabel = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
 
 /** The plan of the week (made by the site, editable) and the shopping list it gives. */
@@ -42,10 +43,11 @@ export function mountShoppingPanel(root: HTMLElement) {
 
   // ---- Plan ----
 
-  const slotRow = (day: string, slot: Slot) => {
+  /** One cell of the week table: the meal of a day and a period, changeable. */
+  const planCell = (day: string, slot: Slot) => {
     const entry = entries.find((e) => e.day === day && e.slot === slot);
     const select = el("select", { ariaLabel: `${SLOT_FR[slot]} du ${dayLabel(day)}` });
-    select.append(el("option", { value: "" }, "— rien de prévu —"));
+    select.append(el("option", { value: "" }, "—"));
     const mine = meals.filter((m) => m.slots.includes(slot));
     const others = meals.filter((m) => !m.slots.includes(slot));
     const opts = (list: StoredMeal[]) => list.map((m) => el("option", { value: m.id }, m.name));
@@ -68,7 +70,7 @@ export function mountShoppingPanel(root: HTMLElement) {
       renderPlan();
       await loadShopping();
     };
-    return el("div", { class: "plan-row" }, el("span", { class: "plan-slot" }, SLOT_FR[slot]), select, entry?.done ? el("span", { class: "plan-done" }, "✓ fait") : null);
+    return el("td", { class: entry?.done ? "done" : "" }, select, entry?.done ? el("span", { class: "plan-done" }, "✓ fait") : null);
   };
 
   const renderPlan = () => {
@@ -95,10 +97,10 @@ export function mountShoppingPanel(root: HTMLElement) {
       renderPlan();
       await loadShopping();
     };
-    planBox.replaceChildren(
-      el("p", { class: "actions" }, generate),
-      ...days.map((d) => el("section", { class: "plan-day" }, el("h3", {}, dayLabel(d) + (d === today() ? " (aujourd'hui)" : "")), ...SLOTS.map((s) => slotRow(d, s)))),
-    );
+    // Days across, the three meals down: one table, one line per meal, sliding sideways on a small screen.
+    const head = el("tr", {}, el("th", { scope: "col" }, ""), ...days.map((d) => el("th", { scope: "col", class: d === today() ? "today" : "" }, shortDay(d))));
+    const rows = SLOTS.map((slot) => el("tr", {}, el("th", { scope: "row" }, SLOT_FR[slot]), ...days.map((d) => planCell(d, slot))));
+    planBox.replaceChildren(el("p", { class: "actions" }, generate), el("div", { class: "table-wrap plan-table" }, el("table", {}, el("thead", {}, head), el("tbody", {}, ...rows))));
   };
 
   // ---- Shopping list ----

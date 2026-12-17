@@ -42,6 +42,8 @@ export const deleteMe = (confirm: string) => call<void>("DELETE", "/api/me", { c
 
 export const getMeals = () => call<{ meals: StoredMeal[] }>("GET", "/api/meals");
 export const importMeals = (doc: MealsDoc, mode: StockImportMode) => call<MealsImportResult>("POST", "/api/meals/import", { doc, mode });
+export const updateMeal = (id: string, doc: MealsDoc) => call<{ meals: StoredMeal[] }>("PUT", `/api/meals/${encodeURIComponent(id)}`, { doc });
+export const likeMeal = (id: string, liked: boolean) => call<{ meals: StoredMeal[] }>("PUT", `/api/meals/${encodeURIComponent(id)}/like`, { liked });
 export const deleteMeal = (id: string) => call<{ meals: StoredMeal[] }>("DELETE", `/api/meals/${encodeURIComponent(id)}`);
 
 type Items = { items: StoredStockItem[] };
