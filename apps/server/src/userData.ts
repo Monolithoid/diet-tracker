@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
+  consume,
+  type PlannerStockItem,
   normName,
   SLOTS,
   type Ingredient,
@@ -208,14 +210,38 @@ export class UserData {
     return r ? { start: { day: String(r.start_day), slot: r.start_slot as Slot }, end: { day: String(r.end_day), slot: r.end_slot as Slot } } : null;
   }
 
+  /**
+   * Chooses the meals to plan. The meals added to the range (no entry yet) are planned at once, after the ones
+   * already there, from what the stock would be then; the shopping list follows the range.
+   */
   setRange(r: PlanRange): PlanRange {
-    this.db
-      .prepare(
-        `INSERT INTO plan_settings (user_id, start_day, start_slot, end_day, end_slot) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT (user_id) DO UPDATE SET start_day = excluded.start_day, start_slot = excluded.start_slot, end_day = excluded.end_day, end_slot = excluded.end_slot`,
-      )
-      .run(this.userId, r.start.day, r.start.slot, r.end.day, r.end.slot);
+    tx(this.db, () => {
+      this.db
+        .prepare(
+          `INSERT INTO plan_settings (user_id, start_day, start_slot, end_day, end_slot) VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT (user_id) DO UPDATE SET start_day = excluded.start_day, start_slot = excluded.start_slot, end_day = excluded.end_day, end_slot = excluded.end_slot`,
+        )
+        .run(this.userId, r.start.day, r.start.slot, r.end.day, r.end.slot);
+      this.planAddedMeals(r);
+    });
     return r;
+  }
+
+  private planAddedMeals(range: PlanRange) {
+    const have = this.planEntries();
+    const meals = this.listMeals();
+    const byId = new Map(meals.map((m) => [m.id, m]));
+    let stock: PlannerStockItem[] = this.listStock();
+    const lastDone = this.lastDone(range.start.day);
+    for (const e of have) {
+      const meal = byId.get(e.mealId);
+      if (!meal) continue;
+      if (!e.done) stock = consume(stock, meal);
+      const key = normName(meal.name);
+      if (!lastDone[key] || lastDone[key]! < e.day) lastDone[key] = e.day;
+    }
+    for (const d of generatePlan({ meals, stock, range, lastDone, fixed: have }))
+      this.db.prepare("INSERT INTO plan_entries (id, user_id, day, slot, meal_id, done) VALUES (?, ?, ?, ?, ?, 0)").run(randomUUID(), this.userId, d.day, d.slot, d.mealId);
   }
 
   /** The plan of the chosen meals (nothing outside the range is shown or counted). */

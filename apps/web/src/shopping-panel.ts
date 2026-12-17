@@ -58,9 +58,11 @@ export function mountShoppingPanel(root: HTMLElement) {
   const save = async (next: PlanRange) => {
     try {
       const r = await putRange(next);
+      const added = r.entries.length - entries.length;
       range = r.range;
       entries = r.entries;
-      message.replaceChildren();
+      if (added > 0) say(`${added} repas ajouté(s) au plan d'après ton stock ; la liste de courses est à jour.`, "ok");
+      else message.replaceChildren();
     } catch (e) {
       fail(e);
     }
@@ -100,7 +102,8 @@ export function mountShoppingPanel(root: HTMLElement) {
     const lo = input(s, "Premier repas");
     const hi = input(e, "Dernier repas");
     const fill = el("div", { class: "fill" });
-    const summary = el("p", { class: "note" });
+    const from = el("output", { class: "from" });
+    const to = el("output", { class: "to" });
     const count = el("output", {});
     const paint = () => {
       fill.style.left = `calc(11px + (100% - 22px) * ${s / BAR_END})`;
@@ -108,7 +111,8 @@ export function mountShoppingPanel(root: HTMLElement) {
       lo.value = String(s);
       hi.value = String(e);
       count.textContent = `${e - s + 1} repas`;
-      summary.textContent = `Du ${label(s)} au ${label(e)}. Le premier repas est dans 7 jours au plus, et la période ne dépasse pas ${MAX_RANGE_MEALS} repas.`;
+      from.textContent = label(s);
+      to.textContent = label(e);
     };
     lo.oninput = () => {
       s = Math.min(Number(lo.value), MAX_START, e);
@@ -126,9 +130,8 @@ export function mountShoppingPanel(root: HTMLElement) {
     paint();
     rangeBox.replaceChildren(
       el("div", { class: "range-head" }, el("span", {}, "Repas à planifier"), count),
-      el("div", { class: "dual" }, el("div", { class: "rail" }), fill, lo, hi),
-      el("div", { class: "range-ends" }, el("span", {}, "repas en cours"), el("span", {}, "dans 2 semaines")),
-      summary,
+      el("div", { class: "range-line" }, from, el("div", { class: "dual" }, el("div", { class: "rail" }), fill, lo, hi), to),
+      el("p", { class: "note" }, `Le premier repas est dans 7 jours au plus, et la période ne dépasse pas ${MAX_RANGE_MEALS} repas.`),
     );
   };
 

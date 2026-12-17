@@ -1,6 +1,7 @@
 import { formatIssue, MEALS_FORMAT, missingFor, parseMeals, slotForHour, SLOTS, toMarkdown, type MealsDoc, type Slot, type StoredMeal, type StoredStockItem } from "@diet/shared";
 import { ApiError, deleteMeal, getMeals, getStock, likeMeal, updateMeal } from "./api";
 import { el } from "./dom";
+import { iconButton, setIconButton } from "./icons";
 import { mountSuggestPanel } from "./suggest-panel";
 import { copyButtons, errorText, lackText, qty, SLOT_FR } from "./shared-ui";
 
@@ -79,12 +80,12 @@ export function mountMealsPanel(root: HTMLElement) {
   const mealCard = (m: StoredMeal, slot: Slot) => {
     const key = `${m.id}-${slot}`;
     if (editing === key) return editor(m, key);
-    const choose = el("button", { type: "button" }, `Choisir pour ${WHEN[slot]}`);
+    const choose = iconButton("play", `Choisir pour ${WHEN[slot]}`);
     choose.onclick = () => {
       suggest.show(m.id, slot);
       suggestBox.scrollIntoView({ behavior: "smooth", block: "start" });
     };
-    const edit = el("button", { type: "button", class: "ghost" }, "Modifier");
+    const edit = iconButton("gear", "Modifier", { cls: "ghost" });
     edit.onclick = () => {
       editing = key;
       render();
@@ -95,14 +96,13 @@ export function mountMealsPanel(root: HTMLElement) {
     like.setAttribute("aria-pressed", String(m.liked));
     like.onclick = () => void toggleLike(m);
     // Two steps: a deleted meal is gone for good, from every period.
-    const remove = el("button", { type: "button", class: "ghost" }, "Supprimer");
-    remove.title = "Supprime ce repas de toutes les périodes";
+    const remove = iconButton("trash", "Supprimer ce repas de toutes les périodes", { cls: "ghost bad" });
     let armed: number | undefined;
     remove.onclick = async () => {
       if (armed === undefined) {
-        remove.textContent = "Confirmer la suppression";
+        setIconButton(remove, "trash", "Confirmer la suppression", "Confirmer");
         armed = window.setTimeout(() => {
-          remove.textContent = "Supprimer";
+          setIconButton(remove, "trash", "Supprimer ce repas de toutes les périodes");
           armed = undefined;
         }, 4000);
         return;
@@ -166,7 +166,7 @@ export function mountMealsPanel(root: HTMLElement) {
   };
 
   const listTitle = el("h2", {}, "Tous mes repas");
-  root.append(el("h1", {}, "Repas"), suggestBox, listTitle, el("p", { class: "note" }, "La période en cours est en haut ; fais glisser chaque ligne sur le côté. « Choisir » met un repas dans la proposition du haut, « Modifier » le corrige en Markdown, ♡ dit « j'aime bien ». En rouge : ce qui manque au stock (information seulement, rien n'est interdit)."), message, list, copy);
+  root.append(el("h1", {}, "Repas"), suggestBox, listTitle, el("p", { class: "note" }, "La période en cours est en haut ; fais glisser chaque ligne sur le côté. ▶ met un repas dans la proposition du haut, l'engrenage le corrige en Markdown, ♡ dit « j'aime bien ». En rouge : ce qui manque au stock (information seulement, rien n'est interdit)."), message, list, copy);
   const refresh = () =>
     Promise.all([getMeals(), getStock()]).then(
       ([m, st]) => {

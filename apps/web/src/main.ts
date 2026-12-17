@@ -3,6 +3,7 @@ import type { Me } from "@diet/shared";
 import { mountAdminPanel } from "./admin-panel";
 import { ApiError, deleteMe, getMe, logout } from "./api";
 import { el } from "./dom";
+import { icon, type IconName } from "./icons";
 import { mountImportPanel } from "./import-panel";
 import { mountMealsPanel } from "./meals-panel";
 import { mountShoppingPanel } from "./shopping-panel";
@@ -51,6 +52,7 @@ function deleteAccountBox(me: Me): HTMLElement {
 type Tab = "meals" | "stock" | "shopping" | "import" | "admin";
 
 function showApp(me: Me) {
+  const ICONS: Record<Tab, IconName> = { meals: "meal", stock: "stock", shopping: "cart", import: "import", admin: "admin" };
   const tabs: [Tab, string][] = [["meals", "Repas"], ["stock", "Stock"], ["shopping", "Courses"], ["import", "Importer"], ...(me.role === "admin" ? ([["admin", "Administration"]] as [Tab, string][]) : [])];
   let tab: Tab = tabs.find(([id]) => id === location.hash.slice(1))?.[0] ?? "meals";
   let open = false;
@@ -65,14 +67,14 @@ function showApp(me: Me) {
   const out = el("button", { type: "button", class: "ghost" }, "Se déconnecter");
   out.onclick = () => void logout().finally(() => (location.href = "/"));
   const tabButtons = tabs.map(([id, label]) => {
-    const b = el("button", { type: "button", class: "tab" }, label);
+    const b = el("button", { type: "button", class: "tab" }, icon(ICONS[id]), label);
     b.onclick = () => go(id);
     return [id, b] as const;
   });
   drawer.append(
     el("img", { class: "brand", src: "/logo-wide.png", alt: "Darkbouff — No Eat Run" }),
     ...tabButtons.map(([, b]) => b),
-    el("a", { class: "tab", href: "/format" }, "Format d'import"),
+    el("a", { class: "tab", href: "/format" }, icon("format"), "Format d'import"),
     el("div", { class: "account" }, el("span", {}, me.name ?? me.email), out, deleteAccountBox(me)),
     el("small", {}, "Suggestions générales, pas un avis médical."),
   );
