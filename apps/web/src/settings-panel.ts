@@ -3,47 +3,57 @@ import { ApiError, deleteMe, saveProfile } from "./api";
 import { el } from "./dom";
 
 function profileBox(me: Me, onSaved: (m: Me) => void): HTMLElement {
+  const nick = el("input", { type: "text", maxLength: 30, value: me.nickname ?? "", placeholder: me.name ?? "surnom", ariaLabel: "Surnom" });
   const avatar = el("input", { type: "text", class: "avatar-input", maxLength: 8, value: me.avatar ?? "", placeholder: "🙂", ariaLabel: "Avatar (un emoji)" });
-  const nick = el("input", { type: "text", maxLength: 30, value: me.nickname ?? "", placeholder: "surnom", ariaLabel: "Surnom" });
-  const msg = el("p", { class: "status bad", role: "alert" });
-  const save = async () => {
-    msg.textContent = "";
+  const msg = el("p", { class: "status", role: "status" });
+  const form = el(
+    "form",
+    { class: "profile" },
+    el("label", {}, "Surnom"),
+    el(
+      "div",
+      { class: "nick" },
+      me.picture ? el("img", { class: "photo", src: me.picture, alt: "", referrerPolicy: "no-referrer" }) : null,
+      nick,
+      el("button", { type: "submit" }, "Enregistrer"),
+    ),
+    el("small", { class: "hint" }, "Affiché dans le menu à la place de ton nom Google. Vide : ton nom Google."),
+    el("label", {}, "Avatar"),
+    el("div", { class: "nick" }, avatar),
+    el("small", { class: "hint" }, "Un emoji. L'administrateur voit ton surnom et cet avatar, jamais ton nom ni ta photo."),
+    msg,
+  );
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    msg.className = "status";
     try {
       onSaved(await saveProfile(nick.value.trim() || null, avatar.value.trim() || null));
+      msg.className = "status ok";
+      msg.textContent = "Enregistré.";
     } catch {
+      msg.className = "status bad";
       msg.textContent = "Enregistrement impossible.";
     }
   };
-  avatar.onchange = () => void save();
-  nick.onchange = () => void save();
-  return el("div", { class: "profile" }, el("h2", {}, "Surnom et avatar"), el("p", {}, "C'est ce que voit l'administrateur à la place de ton nom."), el("div", { class: "nick" }, avatar, nick), msg);
+  return form;
 }
 
 function deleteAccountBox(me: Me): HTMLElement {
-  const input = el("input", {
-    type: "email",
-    placeholder: me.email,
-    ariaLabel: "Ton adresse e-mail pour confirmer",
-    autocomplete: "off",
-  });
+  const input = el("input", { type: "email", placeholder: me.email, ariaLabel: "Ton adresse e-mail pour confirmer", autocomplete: "off" });
   const msg = el("p", { class: "status bad", role: "alert" });
-  const go = el(
-    "button",
-    { type: "submit", class: "danger" },
-    "Supprimer définitivement",
-  );
   const form = el(
     "form",
-    {},
-    el(
-      "p",
-      {},
-      `Cela efface ton compte et toutes tes données. Tape ton adresse (${me.email}) pour confirmer.`,
-    ),
+    { hidden: true },
+    el("p", {}, `Tape ton adresse (${me.email}) pour confirmer.`),
     input,
-    go,
+    el("button", { type: "submit", class: "danger" }, "Supprimer définitivement"),
     msg,
   );
+  const ask = el("button", { type: "button", class: "ghost bad" }, "Supprimer mon compte");
+  ask.onclick = () => {
+    form.hidden = !form.hidden;
+    if (!form.hidden) input.focus();
+  };
   form.onsubmit = async (ev) => {
     ev.preventDefault();
     try {
@@ -51,15 +61,15 @@ function deleteAccountBox(me: Me): HTMLElement {
       location.href = "/";
     } catch (e) {
       msg.textContent =
-        e instanceof ApiError && e.code === "last_admin"
-          ? "Tu es le dernier administrateur : nomme-en un autre d'abord."
-          : "Adresse incorrecte ou suppression impossible.";
+        e instanceof ApiError && e.code === "last_admin" ? "Tu es le dernier administrateur : nomme-en un autre d'abord." : "Adresse incorrecte ou suppression impossible.";
     }
   };
   return el(
-    "details",
+    "section",
     { class: "delete" },
-    el("summary", {}, "Supprimer mon compte"),
+    el("h2", {}, "Supprimer mon compte"),
+    el("p", {}, "Efface définitivement tes repas, ton stock, ta liste de courses et ton accès. Pour revenir, il faudra être réinvité."),
+    ask,
     form,
   );
 }

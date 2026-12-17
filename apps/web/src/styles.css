@@ -40,8 +40,8 @@ textarea { width: 100%; box-sizing: border-box; margin: 0; padding: .75rem; font
 .account { margin-top: auto; display: grid; gap: .5rem; color: var(--mute); padding-top: 1rem; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .account button { margin: 0; }
 .drawer small { color: var(--mute); margin-top: .5rem; }
-.delete summary { cursor: pointer; }
-.delete form { display: grid; gap: .5rem; margin-top: .5rem; }
+.delete { display: grid; gap: .75rem; margin-top: 2rem; justify-items: start; }
+.delete form { display: grid; gap: .5rem; }
 .delete input { margin: 0; }
 
 /* Sign-in screen */
@@ -149,3 +149,8 @@ button.icon.big .ico { width: 1.9rem; height: 1.9rem; stroke-width: 2.6; }
 .who { display: flex; align-items: center; gap: .5rem; }
 .photo { width: 2rem; height: 2rem; border-radius: 50%; }
 .profile { display: grid; gap: .75rem; }
+.nick { align-items: center; }
+.nick input:not(.avatar-input) { flex: 1; max-width: 22rem; }
+.nick .photo { flex: none; width: 3rem; height: 3rem; }
+.hint { color: var(--mute); }
+[hidden] { display: none !important; }
