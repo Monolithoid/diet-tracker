@@ -1,4 +1,4 @@
-import { addDays, inRange, MAX_RANGE_MEALS, PLAN_DAYS, pointFromIndex, pointIndex, slotForHour, SLOTS, type MealPoint, type PlanEntry, type PlanRange, type ShoppingLine, type Slot, type StoredMeal } from "@diet/shared";
+import { addDays, inRange, MAX_RANGE_MEALS, pointFromIndex, pointIndex, slotForHour, SLOTS, type MealPoint, type PlanEntry, type PlanRange, type ShoppingLine, type Slot, type StoredMeal } from "@diet/shared";
 import { buyChecked, checkShopping, generatePlan, getMeals, getPlan, getShopping, putRange, removePlanEntry, setPlanEntry } from "./api";
 import { el } from "./dom";
 import { errorText, nowDay, qty, SLOT_FR } from "./shared-ui";
@@ -8,7 +8,8 @@ const at = (day: string) => new Date(`${day}T12:00:00`);
 const dayLabel = (day: string) => at(day).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
 const dayShort = (day: string) => at(day).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric" });
 const pointLabel = (p: MealPoint) => `${dayShort(p.day)} ${SLOT_FR[p.slot]}`;
-const LAST = PLAN_DAYS * 3 - 1; // the grid is a sliding week: 21 meals, numbered 0..20
+const MAX_START = 20; // the first meal is at most 7 days from now (21 meals: 0 = the current meal)
+const BAR_END = MAX_START + MAX_RANGE_MEALS - 1; // the bar goes up to the last meal a range can reach
 
 /**
  * The plan and the shopping list. The person chooses the first and the last meal to plan (a trip, shopping in
@@ -22,8 +23,6 @@ export function mountShoppingPanel(root: HTMLElement) {
   let entries: PlanEntry[] = [];
   let lines: ShoppingLine[] = [];
   let range: PlanRange | null = null;
-  let base = today(); // first day of the week shown
-  const baseIndex = () => pointIndex({ day: base, slot: "breakfast" });
 
   const message = el("div", { role: "status" });
   let planSeq = 0; // only the latest plan answer is shown
@@ -52,11 +51,9 @@ export function mountShoppingPanel(root: HTMLElement) {
     return true;
   };
 
-  /** From now to the end of the week, unless the person already chose something that is not over. */
-  const defaultRange = (): PlanRange => {
-    const start = nowPoint();
-    return { start, end: pointFromIndex(Math.min(pointIndex(start) + LAST, pointIndex({ day: start.day, slot: "breakfast" }) + LAST)) };
-  };
+  const nowIndex = () => pointIndex(nowPoint());
+  /** From the current meal for a sliding week, unless the person already chose something that is not over. */
+  const defaultRange = (): PlanRange => ({ start: nowPoint(), end: pointFromIndex(nowIndex() + MAX_RANGE_MEALS - 1) });
 
   const save = async (next: PlanRange) => {
     try {
@@ -75,12 +72,15 @@ export function mountShoppingPanel(root: HTMLElement) {
     try {
       meals = (await getMeals()).meals;
       await reloadPlan();
-      if (!range || pointIndex(range.end) < pointIndex(nowPoint())) {
+      if (!range || pointIndex(range.end) < nowIndex()) {
         // Nothing chosen yet, or everything chosen is over: propose from now on.
         range = (await putRange(defaultRange())).range;
         await reloadPlan();
+      } else if (pointIndex(range.start) < nowIndex()) {
+        // The first meal is behind us: the range now begins with the current meal.
+        range = (await putRange({ start: nowPoint(), end: range.end })).range;
+        await reloadPlan();
       }
-      base = range!.start.day;
     } catch (e) {
       fail(e);
     }
@@ -88,47 +88,47 @@ export function mountShoppingPanel(root: HTMLElement) {
     await loadShopping();
   };
 
-  // ---- Choosing the meals to plan ----
-
-  /** Relative numbers 0..20 of the first and last meal in the week shown. */
-  const rel = (p: MealPoint) => pointIndex(p) - baseIndex();
+  // ---- Choosing the meals to plan: one bar, two handles (first and last meal) ----
 
   const renderRange = () => {
     if (!range) return;
-    const first = Math.max(0, Math.min(LAST, rel(range.start)));
-    const last = Math.max(first, Math.min(LAST, rel(range.end)));
-    const slider = (label: string, value: number, onChange: (v: number) => void) => {
-      const input = el("input", { type: "range", min: "0", max: String(LAST), step: "1", value: String(value), ariaLabel: label });
-      const out = el("output", {}, pointLabel(pointFromIndex(baseIndex() + value)));
-      input.oninput = () => (out.textContent = pointLabel(pointFromIndex(baseIndex() + Number(input.value))));
-      input.onchange = () => onChange(Number(input.value));
-      return el("label", { class: "range-row" }, el("span", {}, label), input, out);
+    const origin = nowIndex();
+    const label = (n: number) => pointLabel(pointFromIndex(origin + n));
+    let s = Math.max(0, Math.min(MAX_START, pointIndex(range.start) - origin));
+    let e = Math.max(s, Math.min(s + MAX_RANGE_MEALS - 1, pointIndex(range.end) - origin));
+    const input = (value: number, name: string) => el("input", { type: "range", min: "0", max: String(BAR_END), step: "1", value: String(value), ariaLabel: name });
+    const lo = input(s, "Premier repas");
+    const hi = input(e, "Dernier repas");
+    const fill = el("div", { class: "fill" });
+    const summary = el("p", { class: "note" });
+    const count = el("output", {});
+    const paint = () => {
+      fill.style.left = `calc(11px + (100% - 22px) * ${s / BAR_END})`;
+      fill.style.width = `calc((100% - 22px) * ${(e - s) / BAR_END})`;
+      lo.value = String(s);
+      hi.value = String(e);
+      count.textContent = `${e - s + 1} repas`;
+      summary.textContent = `Du ${label(s)} au ${label(e)}. Le premier repas est dans 7 jours au plus, et la période ne dépasse pas ${MAX_RANGE_MEALS} repas.`;
     };
-    const commit = (f: number, l: number) => void save({ start: pointFromIndex(baseIndex() + f), end: pointFromIndex(baseIndex() + l) });
-    // Moving the week: keep what is still inside, or take the whole new week if nothing is.
-    const move = (day: string) => {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day < today()) return;
-      const oldRange = range!;
-      base = day;
-      const lo = baseIndex();
-      const keep = pointIndex(oldRange.end) >= lo && pointIndex(oldRange.start) <= lo + LAST;
-      const f = keep ? Math.max(lo, pointIndex(oldRange.start)) : lo;
-      const l = keep ? Math.min(lo + LAST, pointIndex(oldRange.end)) : lo + LAST;
-      void save({ start: pointFromIndex(f), end: pointFromIndex(l) });
+    lo.oninput = () => {
+      s = Math.min(Number(lo.value), MAX_START, e);
+      e = Math.min(e, s + MAX_RANGE_MEALS - 1);
+      paint();
     };
-    const date = el("input", { type: "date", value: base, min: today(), ariaLabel: "Premier jour affiché" });
-    date.onchange = () => move(date.value);
-    const prev = el("button", { type: "button", class: "ghost" }, "‹ jour");
-    const next = el("button", { type: "button", class: "ghost" }, "jour ›");
-    prev.disabled = base <= today();
-    prev.onclick = () => move(addDays(base, -1));
-    next.onclick = () => move(addDays(base, 1));
-    const count = last - first + 1;
+    hi.oninput = () => {
+      e = Math.max(Number(hi.value), s);
+      e = Math.min(e, s + MAX_RANGE_MEALS - 1);
+      paint();
+    };
+    const commit = () => void save({ start: pointFromIndex(origin + s), end: pointFromIndex(origin + e) });
+    lo.onchange = commit;
+    hi.onchange = commit;
+    paint();
     rangeBox.replaceChildren(
-      el("p", { class: "range-days" }, el("span", {}, "Semaine qui commence le "), date, prev, next),
-      slider("Premier repas", first, (v) => commit(v, Math.max(v, last))),
-      slider("Dernier repas", last, (v) => commit(Math.min(v, first), v)),
-      el("p", { class: "note" }, `${count} repas à planifier, du ${pointLabel(pointFromIndex(baseIndex() + first))} au ${pointLabel(pointFromIndex(baseIndex() + last))} (au plus ${MAX_RANGE_MEALS}, une semaine glissante). Pars en vacances ou fais tes courses en avance : choisis le premier et le dernier repas.`),
+      el("div", { class: "range-head" }, el("span", {}, "Repas à planifier"), count),
+      el("div", { class: "dual" }, el("div", { class: "rail" }), fill, lo, hi),
+      el("div", { class: "range-ends" }, el("span", {}, "repas en cours"), el("span", {}, "dans 2 semaines")),
+      summary,
     );
   };
 
@@ -188,7 +188,10 @@ export function mountShoppingPanel(root: HTMLElement) {
       renderAll();
       await loadShopping();
     };
-    const days = Array.from({ length: PLAN_DAYS }, (_, n) => addDays(base, n));
+    const first = range?.start.day ?? today();
+    const last = range?.end.day ?? first;
+    const days: string[] = [];
+    for (let d = first; d <= last && days.length < 9; d = addDays(d, 1)) days.push(d);
     const head = el("tr", {}, el("th", { scope: "col" }, ""), ...days.map((d) => el("th", { scope: "col", class: d === today() ? "today" : "" }, dayShort(d))));
     const rows = SLOTS.map((slot) => el("tr", {}, el("th", { scope: "row" }, SHORT[slot]), ...days.map((d) => planCell(d, slot))));
     planBox.replaceChildren(el("p", { class: "actions" }, generate), el("div", { class: "plan-table" }, el("table", {}, el("thead", {}, head), el("tbody", {}, ...rows))));
