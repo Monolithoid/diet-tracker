@@ -95,3 +95,4 @@ td input[type=number] { width: 7rem; margin: 0; }
 .shopping li { padding: .35rem 0; border-bottom: 1px solid var(--line); }
 .shopping label { display: flex; gap: .5rem; align-items: center; cursor: pointer; }
 .shopping input[type=checkbox] { width: 1.3rem; height: 1.3rem; margin: 0; }
+.period { margin: 1.5rem 0 .5rem; border-bottom: 1px solid var(--line); padding-bottom: .25rem; }

@@ -60,7 +60,7 @@ export function registerDataRoutes(app: FastifyInstance, db: DB, now: () => numb
   app.get("/api/suggestion", async (req): Promise<SuggestionResponse> => {
     const q = parse(suggestionQuerySchema, req.query);
     const d = data(req);
-    return { slot: q.slot, day: q.day, candidates: suggest({ meals: d.listMeals(), stock: d.listStock(), slot: q.slot, day: q.day, lastDone: d.lastDone(q.day) }) };
+    return { slot: q.slot, day: q.day, candidates: suggest({ meals: d.listMeals(), stock: d.listStock(), slot: q.slot, day: q.day, lastDone: d.lastDone(q.day), ...(q.pick ? { pick: q.pick } : {}) }) };
   });
 
   app.post<{ Params: { id: string } }>("/api/meals/:id/done", async (req) => {
