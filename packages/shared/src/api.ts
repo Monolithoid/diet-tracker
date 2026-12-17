@@ -76,5 +76,5 @@ export interface StockImportResult {
 // ---- Suggestion and "done" ----
 
 const daySchema = z.string().refine(isDay, "date invalide");
-export const suggestionQuerySchema = z.strictObject({ slot: z.enum(SLOTS), day: daySchema });
+export const suggestionQuerySchema = z.strictObject({ slot: z.enum(SLOTS), day: daySchema, pick: z.string().min(1).max(64).optional() });
 export const doneBodySchema = z.strictObject({ slot: z.enum(SLOTS), day: daySchema });

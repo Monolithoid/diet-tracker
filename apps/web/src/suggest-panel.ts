@@ -7,7 +7,7 @@ import { errorText, lackText, nowDay, qty, SLOT_FR } from "./shared-ui";
  * "Proposition du moment": the meals for breakfast, lunch or dinner, best first. A shortage is shown in red and never
  * blocks: "C'est fait" always works. `onChange` runs after the stock changed.
  */
-export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
+export function mountSuggestPanel(root: HTMLElement, onChange: () => void): { show: (mealId: string, slot: Slot) => void } {
   let slot: Slot = slotForHour(new Date().getHours());
   let candidates: Candidate[] = [];
   let index = 0;
@@ -16,10 +16,10 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
 
   // Answers can arrive out of order (slot switched, or "done" just before): only the latest request counts.
   let seq = 0;
-  const load = async (keepOnError = false) => {
+  const load = async (keepOnError = false, pick?: string) => {
     const n = ++seq;
     try {
-      const r = await getSuggestion(slot, nowDay());
+      const r = await getSuggestion(slot, nowDay(), pick);
       if (n !== seq) return;
       candidates = r.candidates;
       index = 0;
@@ -106,4 +106,12 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
 
   root.append(card, message);
   void load();
+  return {
+    /** The person chose this meal in their list: show it first, for that slot. */
+    show(mealId: string, s: Slot) {
+      slot = s;
+      message.replaceChildren();
+      void load(false, mealId);
+    },
+  };
 }

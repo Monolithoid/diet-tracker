@@ -51,5 +51,6 @@ export const addStock = (item: Ingredient) => call<Items>("POST", "/api/stock", 
 export const setStockQuantity = (id: string, quantity: number) => call<Items>("PATCH", `/api/stock/${encodeURIComponent(id)}`, { quantity });
 export const deleteStock = (id: string) => call<Items>("DELETE", `/api/stock/${encodeURIComponent(id)}`);
 
-export const getSuggestion = (slot: Slot, day: string) => call<SuggestionResponse>("GET", `/api/suggestion?slot=${slot}&day=${day}`);
+export const getSuggestion = (slot: Slot, day: string, pick?: string) =>
+  call<SuggestionResponse>("GET", `/api/suggestion?slot=${slot}&day=${day}${pick ? `&pick=${encodeURIComponent(pick)}` : ""}`);
 export const markDone = (id: string, slot: Slot, day: string) => call<DoneResponse>("POST", `/api/meals/${encodeURIComponent(id)}/done`, { slot, day });

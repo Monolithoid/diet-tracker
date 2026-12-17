@@ -116,6 +116,21 @@ describe("suggest", () => {
     expect(names(suggest({ ...base, meals: [...meals].reverse() }))).toEqual(one);
   });
 
+  it("puts the meal the person picked first and leaves the others in order", () => {
+    const meals = ["a", "b", "c", "d"].map((n) => meal(n, [["riz", 1, "g"]]));
+    expect(names(suggest({ ...base, meals, pick: "id-c" }))).toEqual(["c", "a", "b", "d"]);
+    expect(names(suggest({ ...base, meals, pick: "id-a" }))).toEqual(["a", "b", "c", "d"]);
+    expect(names(suggest({ ...base, meals, pick: "nobody" }))).toEqual(["a", "b", "c", "d"]);
+    const other = [meal("x", [["riz", 1, "g"]], ["dinner"]), ...meals];
+    expect(names(suggest({ ...base, meals: other, pick: "id-x" }))).toEqual(["a", "b", "c", "d"]); // not in this slot: ignored
+  });
+
+  it("keeps a picked meal even when it ranks beyond the bounded list", () => {
+    const meals = Array.from({ length: 80 }, (_, i) => meal(`m${String(i).padStart(2, "0")}`, [["riz", 1, "g"]]));
+    const r = suggest({ ...base, meals, pick: "id-m70" });
+    expect([r[0]!.meal.name, r.length]).toEqual(["m70", MAX_CANDIDATES]);
+  });
+
   it("proposes breakfasts for the breakfast slot only", () => {
     const meals = [meal("flocons", [["riz", 1, "g"]], ["breakfast"]), meal("omelette", [["riz", 1, "g"]], ["lunch", "dinner"])];
     expect(names(suggest({ ...base, meals, slot: "breakfast" }))).toEqual(["flocons"]);

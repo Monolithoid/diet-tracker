@@ -84,6 +84,8 @@ export interface SuggestInput {
   day: string;
   /** Last day each meal was done, keyed by normName(meal name). */
   lastDone: Record<string, string>;
+  /** A meal the person chose in their list: it comes first, the others keep their order. Ignored if it is not in this slot. */
+  pick?: string;
 }
 
 /**
@@ -113,6 +115,8 @@ export function suggest(input: SuggestInput): Candidate[] {
       a.meal.name.localeCompare(b.meal.name, "fr") ||
       a.meal.id.localeCompare(b.meal.id),
   );
+  const at = input.pick === undefined ? -1 : cands.findIndex((c) => c.meal.id === input.pick);
+  if (at > 0) cands.unshift(...cands.splice(at, 1));
   return cands.slice(0, MAX_CANDIDATES);
 }
 

@@ -387,6 +387,16 @@ describe("suggestion and done", () => {
     expect([c.recent, c.lastDone]).toEqual([true, DAY]);
   });
 
+  it("shows a picked meal first, only if it is the person's own", async () => {
+    const t = await setup();
+    const url = (pick: string) => `/api/suggestion?slot=lunch&day=${DAY}&pick=${pick}`;
+    const first = async (cookie: string, pick: string) => ((await send(t, cookie, "GET", url(pick))).json() as Json).candidates.map((c: Json) => c.meal.name);
+    expect(await first(t.alice, t.id("Omelette"))).toEqual(["Omelette", "Riz au lait"]);
+    expect(await first(t.alice, t.id("Riz au lait"))).toEqual(["Riz au lait", "Omelette"]);
+    expect(await first(t.bob, t.id("Omelette"))).toEqual([]); // another person's id gives nothing
+    expect((await send(t, t.alice, "GET", url("x".repeat(65)))).statusCode).toBe(400);
+  });
+
   it("handles breakfast: stored, proposed in the morning, journaled", async () => {
     const t = await setup();
     const doc = meals(["Flocons"], ["breakfast"]);
