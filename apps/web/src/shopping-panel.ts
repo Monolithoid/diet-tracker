@@ -58,9 +58,11 @@ export function mountShoppingPanel(root: HTMLElement) {
   const save = async (next: PlanRange) => {
     try {
       const r = await putRange(next);
+      const added = r.entries.length - entries.length;
       range = r.range;
       entries = r.entries;
-      message.replaceChildren();
+      if (added > 0) say(`${added} repas ajouté(s) au plan d'après ton stock ; la liste de courses est à jour.`, "ok");
+      else message.replaceChildren();
     } catch (e) {
       fail(e);
     }
