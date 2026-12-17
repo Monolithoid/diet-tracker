@@ -349,6 +349,13 @@ describe("suggestion and done", () => {
     expect(await t.stockOf()).toEqual({ riz: 500, lait: 200, "œuf": 0 }); // used up but still listed, nothing negative
   });
 
+  it("'done' on a meal that cannot be fully cooked takes out everything that can be taken out", async () => {
+    const t = await setup(); // Riz au lait needs 80 g rice and 300 ml milk; the stock has 500 g rice and 200 ml milk
+    const r = (await (await t.done(t.alice, t.id("Riz au lait"))).json()) as Json;
+    expect(r.missing).toEqual([{ name: "lait", quantity: 100, unit: "ml", kind: "short" }]);
+    expect(await t.stockOf()).toEqual({ riz: 420, lait: 0, "œuf": 2 }); // rice taken, milk emptied, eggs untouched
+  });
+
   it("'done' works with an empty stock and with another unit, which is left alone", async () => {
     const t = await setup();
     await send(t, t.alice, "POST", "/api/stock/import", { doc: stock([["œuf", 100, "g"]]), mode: "replace" });

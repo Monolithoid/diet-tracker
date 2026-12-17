@@ -191,18 +191,11 @@ describe("generatePlan", () => {
     expect(new Set(first3).size).toBe(3); // three dinners, three different meals (the 3-day rule)
   });
 
-  it("spreads the meals even when only one of them can be cooked from the stock", () => {
+  it("puts what can be cooked first, even if it means repeating it; the person may pick another meal themselves", () => {
     const three = [meal("pates", [["pâtes", 90, "g"]], ["lunch", "dinner"]), meal("soupe", [["bouillon", 200, "ml"]], ["lunch", "dinner"]), meal("salade", [["salade", 100, "g"]], ["lunch", "dinner"])];
-    const p = generatePlan({ meals: three, stock: [{ name: "pâtes", quantity: 1000, unit: "g" }], from: "2026-12-17", lastDone: {} }).filter((e) => e.slot !== "breakfast");
-    expect(new Set(p.slice(0, 3).map((e) => e.mealId)).size).toBe(3); // not pâtes three times in a row
-    for (let i = 1; i < p.length; i++) expect(p[i]!.mealId, `entry ${i}`).not.toBe(p[i - 1]!.mealId);
-  });
-
-  it("a single proposal still puts a feasible meal first, the plan puts rotation first", () => {
-    const m = [meal("a-cooked-today", [["riz", 1, "g"]]), meal("b-fresh-but-missing", [["sel", 1, "g"]])];
-    const input = { meals: m, stock, slot: "lunch" as const, day: "2026-12-17", lastDone: { "a-cooked-today": "2026-12-17" } };
-    expect(names(suggest(input))).toEqual(["a-cooked-today", "b-fresh-but-missing"]);
-    expect(names(suggest({ ...input, rotationFirst: true }))).toEqual(["b-fresh-but-missing", "a-cooked-today"]);
+    const p = generatePlan({ meals: three, stock: [{ name: "pâtes", quantity: 300, unit: "g" }], from: "2026-12-17", lastDone: {} }).filter((e) => e.slot !== "breakfast");
+    expect(p.slice(0, 3).map((e) => e.mealId)).toEqual(["id-pates", "id-pates", "id-pates"]); // 3 x 90 g fit in 300 g
+    expect(p[3]!.mealId).not.toBe("id-pates"); // the stock is spent: the others come, spread by the rotation
   });
 
   it("still plans with an empty stock (nothing is forbidden)", () => {

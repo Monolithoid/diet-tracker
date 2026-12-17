@@ -84,11 +84,6 @@ export interface SuggestInput {
   day: string;
   /** Last day each meal was done, keyed by normName(meal name). */
   lastDone: Record<string, string>;
-  /**
-   * Plans spread the meals out: a meal done less than 3 days ago goes behind every other meal, feasible or not
-   * (the shopping list covers what is missing). For a single proposal, a feasible meal still comes first.
-   */
-  rotationFirst?: boolean;
 }
 
 /**
@@ -108,9 +103,8 @@ export function suggest(input: SuggestInput): Candidate[] {
       const age = lastDone === null ? Infinity : daysBetween(lastDone, input.day);
       return { meal, missing, feasible: missing.length === 0, lastDone, recent: age >= 0 && age < ROTATION_DAYS };
     });
-  const group = (c: Candidate) => (input.rotationFirst ? (c.recent ? 2 : c.feasible ? 0 : 1) : (c.feasible ? 0 : 2) + (c.recent ? 1 : 0));
-  // Plans: among meals that are all recent, the one done the longest ago wins, whatever the stock.
-  const lack = (c: Candidate) => (c.feasible || (input.rotationFirst && c.recent) ? 0 : c.missing.length);
+  const group = (c: Candidate) => (c.feasible ? 0 : 2) + (c.recent ? 1 : 0);
+  const lack = (c: Candidate) => (c.feasible ? 0 : c.missing.length);
   const when = (c: Candidate) => (c.lastDone === null ? -Infinity : dayNumber(c.lastDone));
   cands.sort(
     (a, b) =>
@@ -184,7 +178,7 @@ export function generatePlan(input: GeneratePlanInput): PlanDraft[] {
     const day = addDays(input.from, n);
     for (const slot of ["breakfast", "lunch", "dinner"] as const) {
       if (fixed.has(`${day}|${slot}`)) continue;
-      const best = suggest({ meals: input.meals, stock, slot, day, lastDone, rotationFirst: true })[0];
+      const best = suggest({ meals: input.meals, stock, slot, day, lastDone })[0];
       if (!best) continue;
       out.push({ day, slot, mealId: best.meal.id });
       stock = consume(stock, best.meal);
