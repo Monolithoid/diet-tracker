@@ -16,17 +16,21 @@ export function registerPublicFormat(app: FastifyInstance) {
   app.get("/format/stock.schema.json", async (_req, reply) => reply.headers(headers).type("application/schema+json; charset=utf-8").send(stockJsonSchema));
 
   const script = `
-function copy(id, button) {
+function part(id) { return document.getElementById(id).textContent; }
+function copy(text, button) {
   var label = button.textContent;
-  var text = document.getElementById(id).innerText;
   navigator.clipboard.writeText(text).then(
     function () { button.textContent = 'Copié'; },
     function () { button.textContent = 'Copie impossible : sélectionne le texte à la main'; }
   ).then(function () { setTimeout(function () { button.textContent = label; }, 2000); });
 }
-document.getElementById('url').textContent = location.origin;
-document.getElementById('copy-link').onclick = function () { copy('prompt', this); };
-document.getElementById('copy-full').onclick = function () { copy('prompt-full', this); };
+document.getElementById('address').textContent = location.origin + '/format.md';
+// Three parts, each copyable alone; the two last buttons glue the instructions to one of the others.
+document.getElementById('copy-instructions').onclick = function () { copy(part('instructions'), this); };
+document.getElementById('copy-address').onclick = function () { copy(part('address'), this); };
+document.getElementById('copy-spec').onclick = function () { copy(part('spec'), this); };
+document.getElementById('copy-link').onclick = function () { copy(part('instructions') + '\\n\\nSpécification : ' + part('address'), this); };
+document.getElementById('copy-full').onclick = function () { copy(part('instructions') + '\\n\\n' + part('spec'), this); };
 `;
   // The page runs one inline script: allow exactly that script, nothing else.
   const scriptHash = `'sha256-${createHash("sha256").update(script).digest("base64")}'`;
@@ -53,16 +57,20 @@ document.getElementById('copy-full').onclick = function () { copy('prompt-full',
 Une IA peut la lire directement : <a href="/format.md">/format.md</a> (texte), <a href="/format/meals.schema.json">schéma des repas</a>,
 <a href="/format/stock.schema.json">schéma du stock</a>.</p>
 <h2>Texte à donner à ton IA</h2>
-<p>Si ton assistant peut ouvrir des liens, copie le texte avec l'adresse. Sinon, copie le texte avec la spécification complète.</p>
-<pre id="prompt">${esc(AI_PROMPT_FR)}
-
-Spécification : <span id="url"></span>/format.md</pre>
-<p><button id="copy-link" type="button">Copier avec l'adresse</button>
-<button id="copy-full" type="button">Copier avec la spécification</button></p>
-<h2>Spécification</h2>
-<pre id="prompt-full">${esc(AI_PROMPT_FR)}
-
-${esc(FORMAT_SPEC_MD)}</pre>
+<p>Trois parties, que tu peux copier séparément : les <strong>instructions</strong>, l'<strong>adresse</strong> de la spécification (si ton assistant peut ouvrir des liens)
+et la <strong>spécification</strong> elle-même (sinon).</p>
+<h3>1. Instructions</h3>
+<pre id="instructions">${esc(AI_PROMPT_FR)}</pre>
+<p><button id="copy-instructions" type="button">Copier les instructions</button></p>
+<h3>2. Adresse</h3>
+<pre id="address">/format.md</pre>
+<p><button id="copy-address" type="button">Copier l'adresse</button></p>
+<h3>3. Spécification</h3>
+<pre id="spec">${esc(FORMAT_SPEC_MD)}</pre>
+<p><button id="copy-spec" type="button">Copier la spécification</button></p>
+<h3>Raccourcis</h3>
+<p><button id="copy-link" type="button">Copier instructions + adresse</button>
+<button id="copy-full" type="button">Copier instructions + spécification</button></p>
 <script>${script}</script></body></html>`;
     return reply.headers({ ...headers, "content-security-policy": csp }).type("text/html; charset=utf-8").send(html);
   });

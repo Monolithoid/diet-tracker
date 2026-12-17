@@ -40,7 +40,8 @@ describe("public format pages", () => {
     expect(r.body).toContain('rel="icon"');
     expect(csp).not.toContain("unsafe-inline'; frame"); // scripts are allowed by hash only
     expect(csp).toMatch(/script-src 'sha256-[A-Za-z0-9+/=]+'/);
-    expect(r.body).toContain("Copier avec la spécification");
+    for (const label of ["Copier les instructions", "Copier l'adresse", "Copier la spécification", "Copier instructions + adresse", "Copier instructions + spécification"])
+      expect(r.body).toContain(label);
     
     expect(r.body).not.toMatch(/<script[^>]*src=/);
   });
