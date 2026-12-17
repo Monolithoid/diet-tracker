@@ -34,6 +34,8 @@ export interface PlannerMeal {
   name: string;
   slots: Slot[];
   ingredients: Ingredient[];
+  /** "J'aime bien": first among otherwise equal meals. */
+  liked?: boolean;
 }
 export interface PlannerStockItem {
   name: string;
@@ -91,7 +93,8 @@ export interface SuggestInput {
 /**
  * Candidates for a slot, best first:
  * 1. feasible and not recent, 2. feasible but recent, 3. not feasible and not recent, 4. not feasible and recent.
- * Inside a group: feasible → done least recently (never first); not feasible → fewest missing ingredients first.
+ * Inside a group: feasible → liked first, then done least recently (never first); not feasible → fewest missing
+ * ingredients first, then liked, then least recent.
  * Ties end on the name, so the order is always the same for the same input.
  */
 export function suggest(input: SuggestInput): Candidate[] {
@@ -112,6 +115,7 @@ export function suggest(input: SuggestInput): Candidate[] {
     (a, b) =>
       group(a) - group(b) ||
       lack(a) - lack(b) ||
+      Number(b.meal.liked ?? false) - Number(a.meal.liked ?? false) ||
       when(a) - when(b) ||
       a.meal.name.localeCompare(b.meal.name, "fr") ||
       a.meal.id.localeCompare(b.meal.id),

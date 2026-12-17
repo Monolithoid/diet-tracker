@@ -109,6 +109,15 @@ describe("suggest", () => {
     expect(suggest({ ...base, meals }).map((c) => [c.lastDone, c.recent])).toEqual([[null, false], [null, false], [null, false]]);
   });
 
+  it("puts a liked meal first among equals, but never above a meal that can be cooked", () => {
+    const liked = { ...meal("b-liked", [["riz", 1, "g"]]), liked: true };
+    expect(names(suggest({ ...base, meals: [meal("a", [["riz", 1, "g"]]), liked] }))).toEqual(["b-liked", "a"]);
+    const missing = { ...meal("c-liked-but-missing", [["sel", 1, "g"]]), liked: true };
+    expect(names(suggest({ ...base, meals: [missing, meal("z", [["riz", 1, "g"]])] }))).toEqual(["z", "c-liked-but-missing"]);
+    const recent = { ...meal("d-liked-recent", [["riz", 1, "g"]]), liked: true };
+    expect(names(suggest({ ...base, meals: [recent, meal("e", [["riz", 1, "g"]])], lastDone: { "d-liked-recent": "2026-12-16" } }))).toEqual(["e", "d-liked-recent"]); // rotation still applies
+  });
+
   it("is deterministic: same input, same order, whatever the input order", () => {
     const meals = ["b", "a", "d", "c"].map((n) => meal(n, [["riz", 1, "g"]]));
     const one = names(suggest({ ...base, meals }));

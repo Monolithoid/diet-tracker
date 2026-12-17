@@ -12,6 +12,8 @@ import {
   suggestionQuerySchema,
   type SuggestionResponse,
   importMealsBodySchema,
+  likeBodySchema,
+  updateMealBodySchema,
   importStockBodySchema,
   patchStockBodySchema,
   validateMealsDoc,
@@ -49,6 +51,16 @@ export function registerDataRoutes(app: FastifyInstance, db: DB, now: () => numb
     if (!doc.ok) documentIssues(doc.issues);
     return data(req).importMeals(doc.value, body.mode);
   });
+
+  /** Edit one meal: the body is a meals document with exactly one meal. */
+  app.put<{ Params: { id: string } }>("/api/meals/:id", async (req) => {
+    const doc = validateMealsDoc(parse(updateMealBodySchema, req.body).doc);
+    if (!doc.ok) documentIssues(doc.issues);
+    if (doc.value.meals.length !== 1) throw new HttpError(400, "invalid_request");
+    return { meals: data(req).updateMeal(req.params.id, doc.value.meals[0]!) };
+  });
+
+  app.put<{ Params: { id: string } }>("/api/meals/:id/like", async (req) => ({ meals: data(req).setLiked(req.params.id, parse(likeBodySchema, req.body).liked) }));
 
   app.delete<{ Params: { id: string } }>("/api/meals/:id", async (req) => {
     const d = data(req);

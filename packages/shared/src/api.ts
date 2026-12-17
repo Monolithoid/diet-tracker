@@ -40,7 +40,7 @@ export const deleteMeSchema = z.strictObject({ confirm: z.string() });
 
 // ---- Meals and stock (a person's own data) ----
 
-export const storedMealSchema = mealSchema.extend({ id: z.string() });
+export const storedMealSchema = mealSchema.extend({ id: z.string(), liked: z.boolean() });
 export type StoredMeal = z.infer<typeof storedMealSchema>;
 
 export const storedStockItemSchema = ingredientSchema.extend({ id: z.string() });
@@ -48,6 +48,9 @@ export type StoredStockItem = z.infer<typeof storedStockItemSchema>;
 
 /** The documents are checked again by the server (schema and duplicates); this only checks the envelope. */
 export const importMealsBodySchema = z.strictObject({ doc: z.unknown(), mode: z.enum(["replace", "add"]) });
+/** One meal, written like an import document (exactly one meal in it). */
+export const updateMealBodySchema = z.strictObject({ doc: z.unknown() });
+export const likeBodySchema = z.strictObject({ liked: z.boolean() });
 export const importStockBodySchema = z.strictObject({ doc: z.unknown(), mode: z.enum(["replace", "add"]) });
 /** `add` keeps what is already there; `replace` erases it first. Same two modes for meals and stock. */
 export type StockImportMode = "replace" | "add";

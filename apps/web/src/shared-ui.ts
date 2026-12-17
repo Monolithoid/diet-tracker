@@ -10,6 +10,7 @@ const ERRORS: Record<string, string> = {
   unit_conflict: "Cet article est déjà au stock avec une autre unité (pas de conversion entre g, ml et pièce).",
   quantity_too_large: "Le total dépasserait 100000 : quantité refusée.",
   too_many_entries: "Trop d'entrées : réduis le plan ou la liste.",
+  name_taken: "Un autre repas porte déjà ce nom.",
   entry_done: "Ce repas est déjà fait : il ne change plus.",
   entry_not_found: "Cette ligne du plan n'existe plus.",
   too_many_meals: "Trop de repas : 500 au plus.",
