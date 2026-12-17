@@ -1,6 +1,7 @@
 import { UNITS, type StoredStockItem, type Unit } from "@diet/shared";
 import { addStock, deleteStock, getStock, setStockQuantity } from "./api";
 import { el } from "./dom";
+import { iconButton } from "./icons";
 import { copyButtons, errorText, UNIT_FR } from "./shared-ui";
 
 export function mountStockPanel(root: HTMLElement) {
@@ -40,8 +41,7 @@ export function mountStockPanel(root: HTMLElement) {
       used.title = "Mettre à 0 : l'article reste dans la liste";
       used.disabled = i.quantity <= 0;
       used.onclick = () => void run(() => setStockQuantity(i.id, 0));
-      const remove = el("button", { type: "button", class: "ghost" }, "Retirer");
-      remove.title = "Supprimer l'article de la liste";
+      const remove = iconButton("trash", `Retirer ${i.name} de la liste`, { cls: "ghost bad" });
       remove.onclick = () => void run(() => deleteStock(i.id));
       const out = i.quantity <= 0;
       return el("tr", { class: out ? "lack" : "" }, el("td", {}, i.name, out ? " (épuisé)" : null), el("td", {}, input), el("td", {}, UNIT_FR[i.unit]), el("td", { class: "row-actions" }, used, remove));
@@ -53,7 +53,7 @@ export function mountStockPanel(root: HTMLElement) {
   const name = el("input", { type: "text", required: true, maxLength: 80, placeholder: "article (ex. riz)", ariaLabel: "Nom de l'article", autocomplete: "off" });
   const quantity = el("input", { type: "number", required: true, min: "0.001", step: "any", placeholder: "quantité", ariaLabel: "Quantité à ajouter" });
   const unit = el("select", { ariaLabel: "Unité" }, ...UNITS.map((u) => el("option", { value: u }, UNIT_FR[u])));
-  const submit = el("button", { type: "submit" }, "Ajouter");
+  const submit = iconButton("plus", "Ajouter au stock", { type: "submit", cls: "big" });
   const form = el("form", { class: "invite" }, name, quantity, unit, submit);
   form.onsubmit = (ev) => {
     ev.preventDefault();
@@ -70,7 +70,7 @@ export function mountStockPanel(root: HTMLElement) {
 
   root.append(
     el("h1", {}, "Stock"),
-    el("p", { class: "note" }, "Ce que tu as. Un article à 0 reste dans la liste, en rouge (épuisé) ; « Épuisé » met un article à 0 d'un clic ; « Retirer » le supprime. Ajouter un article déjà présent additionne les quantités. Les articles épuisés ne sont pas copiés."),
+    el("p", { class: "note" }, "Ce que tu as. Un article à 0 reste dans la liste, en rouge (épuisé) ; « Épuisé » met un article à 0 d'un clic ; la corbeille le supprime. Ajouter un article déjà présent additionne les quantités. Les articles épuisés ne sont pas copiés."),
     form,
     message,
     list,

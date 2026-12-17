@@ -1,6 +1,7 @@
 import { SLOTS, slotForHour, type Candidate, type Missing, type Slot } from "@diet/shared";
 import { getSuggestion, markDone } from "./api";
 import { el } from "./dom";
+import { iconButton } from "./icons";
 import { errorText, lackText, nowDay, qty, SLOT_FR } from "./shared-ui";
 
 /**
@@ -67,7 +68,7 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void): { sh
       return;
     }
     const missingBy = new Map(c.missing.map((m) => [m.name, m]));
-    const done = el("button", { type: "button" }, "C'est fait");
+    const done = iconButton("check", "C'est fait", { text: "C'est fait" });
     done.onclick = async () => {
       done.disabled = true; // one click, one meal
       try {
@@ -78,7 +79,7 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void): { sh
         message.replaceChildren(el("p", { class: "status bad" }, errorText(e)));
       }
     };
-    const other = el("button", { type: "button", class: "ghost" }, "Autre proposition");
+    const other = iconButton("next", "Autre proposition", { text: "Autre proposition", cls: "ghost" });
     other.disabled = candidates.length < 2;
     other.onclick = () => {
       index = (index + 1) % candidates.length;

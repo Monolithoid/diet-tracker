@@ -133,3 +133,12 @@ td input[type=number] { width: 7rem; margin: 0; }
 .plan-table td.done { color: var(--mute); }
 .plan-table td.out { color: var(--line); background: repeating-linear-gradient(45deg, transparent 0 6px, #1d1d1a 6px 12px); }
 .cell-text { display: block; min-height: 2.4em; }
+
+/* Icon buttons */
+button.icon { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; }
+.ico { width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+button.icon.bad { color: var(--bad); border-color: var(--bad); }
+button.icon.bad:hover { background: var(--bad); color: var(--fg); }
+button.icon.big { padding: .45rem .9rem; }
+button.icon.big .ico { width: 1.9rem; height: 1.9rem; stroke-width: 2.6; }
+.row-actions button.icon { padding: .3rem .5rem; }
