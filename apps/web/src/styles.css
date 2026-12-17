@@ -106,13 +106,17 @@ td input[type=number] { width: 7rem; margin: 0; }
 
 /* Plan: days across, the three meals down; it wraps in height and never gets wider than the screen */
 .range-box { margin: .5rem 0 1rem; }
-.range-days { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
-.range-days input[type=date] { margin: 0; width: auto; }
-.range-row { display: grid; grid-template-columns: 7rem minmax(0, 1fr) 9.5rem; gap: .5rem; align-items: center; margin: .35rem 0; }
-.range-row input[type=range] { width: 100%; min-width: 0; box-sizing: border-box; margin: 0; padding: 0; accent-color: var(--acc); }
-.range-row output { color: var(--acc); font-weight: 700; }
-.range-row output::first-letter { text-transform: uppercase; }
-@media (max-width: 560px) { .range-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .range-row input { grid-column: 1 / -1; grid-row: 2; } }
+.range-head { display: flex; justify-content: space-between; gap: .75rem; }
+.range-head output { color: var(--acc); font-weight: 700; }
+.range-ends { display: flex; justify-content: space-between; font-size: .75rem; color: var(--mute); }
+.dual { position: relative; height: 32px; }
+.dual .rail { position: absolute; left: 0; right: 0; top: 14px; height: 4px; border-radius: 2px; background: #3a3a35; }
+.dual .fill { position: absolute; top: 14px; height: 4px; border-radius: 2px; background: var(--acc); }
+.dual input { position: absolute; left: 0; top: 0; width: 100%; height: 32px; margin: 0; padding: 0; background: none; pointer-events: none; -webkit-appearance: none; appearance: none; }
+.dual input::-webkit-slider-runnable-track { background: none; height: 32px; }
+.dual input::-moz-range-track { background: none; }
+.dual input::-webkit-slider-thumb { -webkit-appearance: none; pointer-events: auto; width: 22px; height: 22px; margin-top: 5px; border-radius: 50%; background: var(--acc); border: 3px solid var(--bg); box-shadow: 0 0 0 1px var(--acc); cursor: grab; }
+.dual input::-moz-range-thumb { pointer-events: auto; width: 16px; height: 16px; border-radius: 50%; background: var(--acc); border: 3px solid var(--bg); box-shadow: 0 0 0 1px var(--acc); cursor: grab; }
 .plan-table { width: 100%; }
 .plan-table table { width: 100%; table-layout: fixed; border-collapse: collapse; }
 .plan-table th, .plan-table td { border: 1px solid var(--line); padding: .2rem .15rem; vertical-align: top; text-align: center; font-size: clamp(.62rem, 2.2vw, .85rem); line-height: 1.2; overflow-wrap: anywhere; hyphens: auto; }
