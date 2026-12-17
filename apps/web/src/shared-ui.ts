@@ -11,6 +11,8 @@ const ERRORS: Record<string, string> = {
   quantity_too_large: "Le total dépasserait 100000 : quantité refusée.",
   too_many_entries: "Trop d'entrées : réduis le plan ou la liste.",
   name_taken: "Un autre repas porte déjà ce nom.",
+  out_of_range: "Ce repas est en dehors des repas à planifier : élargis la période.",
+  no_range: "Choisis d'abord le premier et le dernier repas.",
   entry_done: "Ce repas est déjà fait : il ne change plus.",
   entry_not_found: "Cette ligne du plan n'existe plus.",
   too_many_meals: "Trop de repas : 500 au plus.",

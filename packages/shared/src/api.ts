@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ingredientSchema, mealSchema, SLOTS, UNITS } from "./core";
-import { isDay, isPlanDay } from "./planner";
+import { isDay, isPlanDay, isRangeValid } from "./planner";
 
 /** Exchanges between the web app and the server for accounts. Account fields only: never meals or stock. */
 export const roleSchema = z.enum(["admin", "user"]);
@@ -85,13 +85,15 @@ export const doneBodySchema = z.strictObject({ slot: z.enum(SLOTS), day: daySche
 // ---- Plan and shopping ----
 
 const planDaySchema = z.string().refine(isPlanDay, "date invalide");
-export const planQuerySchema = z.strictObject({ from: planDaySchema });
+const mealPointSchema = z.strictObject({ day: planDaySchema, slot: z.enum(SLOTS) });
+/** From the first meal to the last one: one meal up to a sliding week (21 meals), in time order. */
+export const planRangeSchema = z.strictObject({ start: mealPointSchema, end: mealPointSchema }).refine(isRangeValid, "de 1 à 21 repas, dans l'ordre");
 export const generatePlanBodySchema = z.strictObject({ from: planDaySchema });
 export const planSlotParamsSchema = z.strictObject({ day: planDaySchema, slot: z.enum(SLOTS) });
 /** `from` is today (browser time): days before it are dropped. */
 export const planPutBodySchema = z.strictObject({ mealId: z.string().min(1).max(64), from: planDaySchema });
 export const shoppingCheckBodySchema = z.strictObject({ name: z.string().min(1).max(100), unit: z.enum(UNITS), checked: z.boolean() });
-export const buyBodySchema = z.strictObject({ from: planDaySchema });
+export const buyBodySchema = z.strictObject({});
 
 export interface BuyResponse {
   bought: number;
