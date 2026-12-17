@@ -3,7 +3,7 @@ import type { Me } from "@diet/shared";
 import { mountAdminPanel } from "./admin-panel";
 import { ApiError, deleteMe, getMe, logout, saveProfile } from "./api";
 import { el } from "./dom";
-import { icon, type IconName } from "./icons";
+import { icon, iconButton, type IconName } from "./icons";
 import { mountImportPanel } from "./import-panel";
 import { mountMealsPanel } from "./meals-panel";
 import { mountShoppingPanel } from "./shopping-panel";
@@ -64,7 +64,7 @@ function profileBox(me: Me, onSaved: (m: Me) => void): HTMLElement {
   };
   avatar.onchange = () => void save();
   nick.onchange = () => void save();
-  return el("div", { class: "profile" }, el("small", {}, "Ton surnom et ton avatar (les seuls visibles par l'administrateur)"), el("div", { class: "nick" }, avatar, nick), msg);
+  return el("div", { class: "profile" }, el("small", {}, "Surnom et avatar : c'est ce que voit l'administrateur"), el("div", { class: "nick" }, avatar, nick), msg);
 }
 
 function deleteAccountBox(me: Me): HTMLElement {
@@ -171,6 +171,19 @@ function showApp(me: Me) {
     return [id, b] as const;
   });
   const who = el("span", { class: "who" });
+  const gear = iconButton("gear", "Réglages", { cls: "ghost" });
+  const panel = profileBox(me, (m) => {
+    Object.assign(me, m);
+    fillWho();
+  });
+  panel.append(deleteAccountBox(me));
+  panel.hidden = true;
+  gear.setAttribute("aria-expanded", "false");
+  gear.onclick = () => {
+    panel.hidden = !panel.hidden;
+    gear.setAttribute("aria-expanded", String(!panel.hidden));
+  };
+  const settings = el("div", { class: "settings" }, el("div", { class: "who-row" }, who, gear), panel);
   const fillWho = () =>
     who.replaceChildren(
       ...(me.picture ? [el("img", { class: "photo", src: me.picture, alt: "", referrerPolicy: "no-referrer" })] : []),
@@ -194,12 +207,8 @@ function showApp(me: Me) {
       "div",
       { class: "account" },
       who,
-      profileBox(me, (m) => {
-        Object.assign(me, m);
-        fillWho();
-      }),
+      settings,
       out,
-      deleteAccountBox(me),
     ),
     el("small", {}, "Suggestions générales, pas un avis médical."),
   );
