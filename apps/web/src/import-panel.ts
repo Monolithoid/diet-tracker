@@ -42,17 +42,28 @@ function saveBox(value: ImportDoc): HTMLElement {
   };
 
   if (value.kind === "meals") {
-    const save = el("button", { type: "button" }, "Enregistrer les repas");
-    save.onclick = async () => {
-      setBusy(true);
+    const run = async (mode: StockImportMode) => {
+      setBusy(true); // a second click must not import twice
       try {
-        const r = await importMeals(value.doc);
-        done(`${r.created} repas créé(s), ${r.updated} mis à jour.`, el("a", { href: "#meals" }, "Voir mes repas"));
+        const r = await importMeals(value.doc, mode);
+        const skipped = r.skipped.length ? [el("ul", { class: "issues" }, ...r.skipped.map((s) => el("li", {}, `« ${s.name} » ignoré : ${s.reason}`)))] : [];
+        done(`${r.created} repas ajouté(s)${mode === "replace" ? `, ${r.removed} ancien(s) effacé(s)` : ""}${r.skipped.length ? `, ${r.skipped.length} ignoré(s)` : ""}.`, ...skipped, el("a", { href: "#meals" }, "Voir mes repas"));
       } catch (e) {
         fail(e);
       }
     };
-    box.append(el("p", { class: "actions" }, save), el("p", { class: "note" }, "Un repas qui porte déjà le même nom est mis à jour."));
+    const add = el("button", { type: "button" }, "Ajouter à mes repas");
+    const replace = el("button", { type: "button", class: "ghost" }, "Remplacer tous mes repas");
+    const confirm = el("div", { class: "confirm" });
+    add.onclick = () => void run("add");
+    replace.onclick = () => {
+      const yes = el("button", { type: "button", class: "danger" }, "Oui, remplacer");
+      const no = el("button", { type: "button", class: "ghost" }, "Annuler");
+      yes.onclick = () => void run("replace");
+      no.onclick = () => confirm.replaceChildren();
+      confirm.replaceChildren(el("p", {}, "Cela efface tous tes repas actuels et les remplace par ce document. Ton historique « fait » est gardé."), yes, no);
+    };
+    box.append(el("p", { class: "actions" }, add, replace), confirm, el("p", { class: "note" }, "« Ajouter » garde tes repas : un repas du même nom est laissé tel quel. « Remplacer » repart de ce document."));
   } else {
     const run = async (mode: StockImportMode) => {
       setBusy(true); // a second click must not add everything twice

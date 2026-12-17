@@ -41,7 +41,7 @@ export function registerDataRoutes(app: FastifyInstance, db: DB, now: () => numb
     const body = parse(importMealsBodySchema, req.body);
     const doc = validateMealsDoc(body.doc);
     if (!doc.ok) documentIssues(doc.issues);
-    return data(req).importMeals(doc.value);
+    return data(req).importMeals(doc.value, body.mode);
   });
 
   app.delete<{ Params: { id: string } }>("/api/meals/:id", async (req) => {

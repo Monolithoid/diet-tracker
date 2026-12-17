@@ -6,6 +6,7 @@ import {
   type DoneResponse,
   type Missing,
   type MealsDoc,
+  type MealsImportMode,
   type Slot,
   type MealsImportResult,
   type StockDoc,
@@ -62,29 +63,32 @@ export class UserData {
     );
   }
 
-  /** Meals are merged by name: an existing meal is replaced by the pasted one. All or nothing. */
-  importMeals(doc: MealsDoc): MealsImportResult {
+  /**
+   * `add`: new meals are added, a meal whose name already exists is left as it is (and reported).
+   * `replace`: all current meals are erased first (the journal is kept, so the rotation survives).
+   * All or nothing.
+   */
+  importMeals(doc: MealsDoc, mode: MealsImportMode): MealsImportResult {
     let created = 0;
-    let updated = 0;
+    let removed = 0;
+    const skipped: { name: string; reason: string }[] = [];
     tx(this.db, () => {
       const t = this.now();
+      if (mode === "replace") {
+        removed = Number((this.db.prepare("SELECT COUNT(*) AS n FROM meals WHERE user_id = ?").get(this.userId) as { n: number }).n);
+        this.db.prepare("DELETE FROM meals WHERE user_id = ?").run(this.userId); // the ingredients follow (ON DELETE CASCADE)
+      }
       for (const m of doc.meals) {
         const key = normName(m.name);
-        const breakfast = m.slots.includes("breakfast") ? 1 : 0;
-        const lunch = m.slots.includes("lunch") ? 1 : 0;
-        const dinner = m.slots.includes("dinner") ? 1 : 0;
-        const found = this.db.prepare("SELECT id FROM meals WHERE user_id = ? AND name_key = ?").get(this.userId, key) as { id: string } | undefined;
-        let id: string;
-        if (found) {
-          id = found.id;
-          this.db.prepare("UPDATE meals SET name = ?, breakfast = ?, lunch = ?, dinner = ?, updated_at = ? WHERE id = ? AND user_id = ?").run(m.name, breakfast, lunch, dinner, t, id, this.userId);
-          this.db.prepare("DELETE FROM meal_ingredients WHERE meal_id = ? AND user_id = ?").run(id, this.userId);
-          updated++;
-        } else {
-          id = randomUUID();
-          this.db.prepare("INSERT INTO meals (id, user_id, name, name_key, breakfast, lunch, dinner, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(id, this.userId, m.name, key, breakfast, lunch, dinner, t, t);
-          created++;
+        if (this.db.prepare("SELECT 1 FROM meals WHERE user_id = ? AND name_key = ?").get(this.userId, key)) {
+          skipped.push({ name: m.name, reason: "un repas porte déjà ce nom : laissé tel quel" });
+          continue;
         }
+        const id = randomUUID();
+        this.db
+          .prepare("INSERT INTO meals (id, user_id, name, name_key, breakfast, lunch, dinner, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+          .run(id, this.userId, m.name, key, m.slots.includes("breakfast") ? 1 : 0, m.slots.includes("lunch") ? 1 : 0, m.slots.includes("dinner") ? 1 : 0, t, t);
+        created++;
         m.ingredients.forEach((ing, position) =>
           this.db
             .prepare("INSERT INTO meal_ingredients (user_id, meal_id, position, name, name_key, quantity, unit) VALUES (?, ?, ?, ?, ?, ?, ?)")
@@ -94,7 +98,7 @@ export class UserData {
       const n = this.db.prepare("SELECT COUNT(*) AS n FROM meals WHERE user_id = ?").get(this.userId) as { n: number };
       if (n.n > MAX_MEALS) throw new HttpError(409, "too_many_meals"); // rolls everything back
     });
-    return { created, updated, meals: this.listMeals() };
+    return { created, removed, skipped, meals: this.listMeals() };
   }
 
   deleteMeal(id: string) {

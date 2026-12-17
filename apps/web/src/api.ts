@@ -41,7 +41,7 @@ export const logout = () => call<void>("POST", "/auth/logout");
 export const deleteMe = (confirm: string) => call<void>("DELETE", "/api/me", { confirm });
 
 export const getMeals = () => call<{ meals: StoredMeal[] }>("GET", "/api/meals");
-export const importMeals = (doc: MealsDoc) => call<MealsImportResult>("POST", "/api/meals/import", { doc });
+export const importMeals = (doc: MealsDoc, mode: StockImportMode) => call<MealsImportResult>("POST", "/api/meals/import", { doc, mode });
 export const deleteMeal = (id: string) => call<{ meals: StoredMeal[] }>("DELETE", `/api/meals/${encodeURIComponent(id)}`);
 
 type Items = { items: StoredStockItem[] };
