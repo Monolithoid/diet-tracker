@@ -68,7 +68,7 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void): { sh
       return;
     }
     const missingBy = new Map(c.missing.map((m) => [m.name, m]));
-    const done = iconButton("check", "C'est fait", { text: "C'est fait" });
+    const done = iconButton("check", "C'est fait");
     done.onclick = async () => {
       done.disabled = true; // one click, one meal
       try {
@@ -79,7 +79,7 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void): { sh
         message.replaceChildren(el("p", { class: "status bad" }, errorText(e)));
       }
     };
-    const other = iconButton("next", "Autre proposition", { text: "Autre proposition", cls: "ghost" });
+    const other = iconButton("next", "Autre proposition", { cls: "ghost" });
     other.disabled = candidates.length < 2;
     other.onclick = () => {
       index = (index + 1) % candidates.length;
