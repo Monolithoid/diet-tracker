@@ -88,14 +88,32 @@ CREATE TABLE meal_log (
 );
 CREATE INDEX meal_log_user_meal ON meal_log(user_id, name_key, day);
 `,
+  // 4: breakfast. A CHECK cannot be altered in SQLite, so the journal is rebuilt (its rows are kept).
+  `
+ALTER TABLE meals ADD COLUMN breakfast INTEGER NOT NULL DEFAULT 0 CHECK (breakfast IN (0, 1));
+CREATE TABLE meal_log_new (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  meal_name TEXT NOT NULL,
+  name_key TEXT NOT NULL,
+  slot TEXT NOT NULL CHECK (slot IN ('breakfast', 'lunch', 'dinner')),
+  day TEXT NOT NULL,
+  done_at INTEGER NOT NULL
+);
+INSERT INTO meal_log_new SELECT id, user_id, meal_name, name_key, slot, day, done_at FROM meal_log;
+DROP TABLE meal_log;
+ALTER TABLE meal_log_new RENAME TO meal_log;
+CREATE INDEX meal_log_user_meal ON meal_log(user_id, name_key, day);
+`,
 ];
 
-export function openDb(path: string): DB {
+/** `upTo` stops after that many migrations: only for tests that check an upgrade from an older database. */
+export function openDb(path: string, upTo = MIGRATIONS.length): DB {
   const db = new Database(path);
   db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
   const done = Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version);
   if (done > MIGRATIONS.length) throw new Error(`database is newer (${done}) than this server (${MIGRATIONS.length})`);
-  for (let v = done; v < MIGRATIONS.length; v++) {
+  for (let v = done; v < upTo; v++) {
     db.exec("BEGIN");
     try {
       db.exec(MIGRATIONS[v]!);

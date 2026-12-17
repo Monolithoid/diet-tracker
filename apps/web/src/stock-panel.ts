@@ -38,7 +38,8 @@ export function mountStockPanel(root: HTMLElement) {
       };
       const remove = el("button", { type: "button", class: "ghost" }, "Retirer");
       remove.onclick = () => void run(() => deleteStock(i.id));
-      return el("tr", {}, el("td", {}, i.name), el("td", {}, input), el("td", {}, UNIT_FR[i.unit]), el("td", { class: "row-actions" }, remove));
+      const out = i.quantity <= 0;
+      return el("tr", { class: out ? "lack" : "" }, el("td", {}, i.name, out ? " (épuisé)" : null), el("td", {}, input), el("td", {}, UNIT_FR[i.unit]), el("td", { class: "row-actions" }, remove));
     });
     list.replaceChildren(el("table", {}, el("thead", {}, el("tr", {}, ...["Article", "Quantité", "Unité", ""].map((h) => el("th", {}, h)))), el("tbody", {}, ...rows)));
     copy.replaceChildren(copyButtons("stock", () => items));
@@ -64,7 +65,7 @@ export function mountStockPanel(root: HTMLElement) {
 
   root.append(
     el("h1", {}, "Stock"),
-    el("p", { class: "note" }, "Ce que tu as. Mettre 0 retire l'article. Ajouter un article déjà présent additionne les quantités."),
+    el("p", { class: "note" }, "Ce que tu as. Un article à 0 reste dans la liste, en rouge (épuisé) ; « Retirer » le supprime. Ajouter un article déjà présent additionne les quantités. Les articles épuisés ne sont pas copiés."),
     form,
     message,
     list,

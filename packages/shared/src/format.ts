@@ -158,7 +158,14 @@ function validate(kind: Kind, value: unknown, source: Source, locate?: (issue: F
 // ---- Markdown ----
 
 const UNIT_WORDS: Record<string, Unit> = { g: "g", ml: "ml", piece: "piece", pieces: "piece" };
-const SLOT_WORDS: Record<string, Slot> = { midi: "lunch", soir: "dinner" };
+const SLOT_WORDS: Record<string, Slot> = {
+  "petit-dejeuner": "breakfast",
+  "petit dejeuner": "breakfast",
+  petitdejeuner: "breakfast",
+  matin: "breakfast",
+  midi: "lunch",
+  soir: "dinner",
+};
 const UNIT_HELP = "g, ml ou pièce";
 const LINE_HELP = "ligne d'ingrédient attendue : `- 80 g riz` (quantité, unité, nom)";
 
@@ -224,14 +231,14 @@ function parseMarkdown(body: string, lineOffset: number): MdResult | ParseFail {
       lineOf.set(`meals[${meals.length - 1}].slots`, num(i));
       for (const w of t.slice(t.indexOf(":") + 1).split(",").map((x) => x.trim()).filter(Boolean)) {
         const s = SLOT_WORDS[normWord(w)];
-        if (!s) issues.push({ path: at(i), message: `moment « ${w} » inconnu (midi ou soir)` });
+        if (!s) issues.push({ path: at(i), message: `moment « ${w} » inconnu (petit-déjeuner, midi ou soir)` });
         else if (!cur.slots.includes(s)) cur.slots.push(s);
       }
     } else if (isItem) {
       const ing = ingredient(t, i);
       if (ing) { lineOf.set(`meals[${meals.length - 1}].ingredients[${cur.ingredients.length}]`, num(i)); cur.ingredients.push(ing); }
     } else {
-      issues.push({ path: at(i), message: "ligne non reconnue (attendu : `Moments : midi, soir` ou `- 80 g riz`)" });
+      issues.push({ path: at(i), message: "ligne non reconnue (attendu : `Moments : petit-déjeuner, midi, soir` ou `- 80 g riz`)" });
     }
   }
 
@@ -340,7 +347,7 @@ export function toJson(doc: MealsDoc | StockDoc): string {
   return JSON.stringify(doc, null, 2);
 }
 
-const slotWord = (s: Slot) => (s === "lunch" ? "midi" : "soir");
+const slotWord = (s: Slot) => (s === "breakfast" ? "petit-déjeuner" : s === "lunch" ? "midi" : "soir");
 const ingLine = (x: Ingredient) => `- ${x.quantity} ${x.unit === "piece" ? "pièce" : x.unit} ${x.name}`;
 
 export function toMarkdown(doc: MealsDoc | StockDoc): string {

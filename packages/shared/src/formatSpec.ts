@@ -16,6 +16,14 @@ export const exampleMeals: MealsDoc = {
       ],
     },
     {
+      name: "Flocons d'avoine au lait",
+      slots: ["breakfast"],
+      ingredients: [
+        { name: "flocons d'avoine", quantity: 50, unit: "g" },
+        { name: "lait", quantity: 200, unit: "ml" },
+      ],
+    },
+    {
       name: "Omelette et salade",
       slots: ["dinner"],
       ingredients: [
@@ -57,14 +65,14 @@ tout seul laquelle est utilisée, et si le texte décrit des repas ou du stock.
 - Le **même ingrédient s'écrit de la même façon** (même nom, même unité) dans les repas et dans le
   stock ; le site compare les noms sans tenir compte des majuscules ni des espaces en trop.
 - Un ingrédient ne doit apparaître qu'une fois par repas, et une fois dans le stock : additionne les quantités.
-- Un repas a au moins un moment (\`midi\`, \`soir\` ou les deux) et au moins un ingrédient.
+- Un repas a au moins un moment (\`petit-déjeuner\`, \`midi\`, \`soir\`, ou plusieurs) et au moins un ingrédient.
 - Aucun champ ni aucune ligne en plus de ceux décrits ici : le site refuse ce qu'il ne connaît pas
   et indique la ligne ou le champ en cause.
 - Écris le document seul, dans un bloc de code, sans phrase à l'intérieur.
 
 ## Repas — JSON
 
-Champ \`format\` : \`${MEALS_FORMAT}\`. \`slots\` : \`lunch\` (midi) et/ou \`dinner\` (soir).
+Champ \`format\` : \`${MEALS_FORMAT}\`. \`slots\` : \`breakfast\` (petit-déjeuner), \`lunch\` (midi) et/ou \`dinner\` (soir).
 
 \`\`\`json
 ${toJson(exampleMeals)}
@@ -73,7 +81,7 @@ ${toJson(exampleMeals)}
 ## Repas — Markdown
 
 Première ligne \`# Repas\`. Un titre \`## Nom du repas\` par repas, puis une ligne
-\`Moments : midi, soir\` (ou \`midi\`, ou \`soir\`), puis une ligne \`- quantité unité nom\` par ingrédient.
+\`Moments : midi, soir\` (ou \`petit-déjeuner\`, \`midi\`, \`soir\`, seuls ou à plusieurs), puis une ligne \`- quantité unité nom\` par ingrédient.
 
 \`\`\`markdown
 ${exampleMealsMarkdown.trimEnd()}
@@ -108,7 +116,7 @@ Les repas proposés sont des idées générales, pas un avis médical ou diété
 /** What to give to an AI so it asks questions, then writes the documents. */
 export const AI_PROMPT_FR = `Tu m'aides à préparer mes repas et mon stock pour un site de suivi alimentaire.
 
-1. Pose-moi tes questions une par une, en attendant ma réponse à chacune : mes repas habituels du midi et du soir, mes contraintes (allergies, régime, aliments évités), les quantités par portion, et le contenu de mon placard, de mon frigo et de mon congélateur.
+1. Pose-moi tes questions une par une, en attendant ma réponse à chacune : mes repas habituels du petit-déjeuner, du midi et du soir, mes contraintes (allergies, régime, aliments évités), les quantités par portion, et le contenu de mon placard, de mon frigo et de mon congélateur.
 2. Quand tu as assez d'informations, écris deux documents, chacun seul dans son bloc de code : d'abord les repas, puis le stock, exactement au format décrit dans la spécification qui t'est fournie, en texte à la suite de ce message ou à l'adresse indiquée (JSON ou Markdown, au choix, le même pour les deux). Si tu ne peux pas lire la spécification, dis-le-moi au lieu d'inventer un format.
 3. Utilise uniquement les unités g, ml et pièce : convertis les cuillères, les boîtes et les sachets. Écris chaque ingrédient de la même façon dans les repas et dans le stock.
 4. Ne donne aucun conseil médical : des idées de repas seulement.`;

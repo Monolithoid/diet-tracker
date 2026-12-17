@@ -63,10 +63,10 @@ describe("JSON", () => {
       ],
     };
     const t = texts(parseMeals(JSON.stringify(bad)));
-    expect(t).toContain('repas n°2, moment n°1 : valeur attendue : "lunch" ou "dinner"');
+    expect(t).toContain('repas n°2, moment n°1 : valeur attendue : "breakfast", "lunch" ou "dinner"');
     expect(t).toContain("repas n°2 : champ inconnu : mood");
     expect(t).toContain("repas n°2, ingrédient n°2, quantité : doit être au moins 0.001");
-    expect(t).toContain('repas n°2, ingrédient n°2, unité : valeur attendue : "g" ou "ml" ou "piece"');
+    expect(t).toContain('repas n°2, ingrédient n°2, unité : valeur attendue : "g", "ml" ou "piece"');
     expect(t).toContain("repas n°2, ingrédient n°3, quantité : champ obligatoire manquant");
   });
 
@@ -154,7 +154,7 @@ describe("Markdown", () => {
   it("names the line of each unreadable line", () => {
     const text = "# Repas\n\n## Pâtes\nMoments : midi, goûter\n- 80 g pâtes\n- une pincée de sel\n- 2 cuillère huile\n- x g beurre\n- sel\nremarque libre\n";
     const t = texts(parseMeals(text));
-    expect(t).toContain("ligne 4 : moment « goûter » inconnu (midi ou soir)");
+    expect(t).toContain("ligne 4 : moment « goûter » inconnu (petit-déjeuner, midi ou soir)");
     expect(t).toContain("ligne 6 : quantité « une » invalide : un nombre positif (ex. 80 ou 0,5)");
     expect(t).toContain("ligne 6 : unité « pincée » inconnue (g, ml ou pièce)");
     expect(t).toContain("ligne 7 : unité « cuillère » inconnue (g, ml ou pièce)");
@@ -272,5 +272,26 @@ describe("published documentation", () => {
       expect(s.type).toBe("object");
       expect(s.additionalProperties).toBe(false);
     }
+  });
+});
+
+describe("breakfast", () => {
+  const md = (w: string) => `# Repas\n\n## Flocons\nMoments : ${w}\n- 50 g flocons d'avoine\n`;
+  it("reads petit-déjeuner in the usual spellings, alone or with other slots", () => {
+    for (const w of ["petit-déjeuner", "Petit déjeuner", "petit-dejeuner", "matin"]) {
+      const r = parseMeals(md(w));
+      expect(r.ok && r.value.meals[0]!.slots, w).toEqual(["breakfast"]);
+    }
+    const all = parseMeals(md("soir, petit-déjeuner, midi"));
+    expect(all.ok && all.value.meals[0]!.slots).toEqual(["breakfast", "lunch", "dinner"]); // always in day order
+  });
+  it("goes round: Markdown -> document -> Markdown, and JSON accepts breakfast", () => {
+    const r = parseMeals(md("petit-déjeuner, soir"));
+    if (!r.ok) throw new Error("should parse");
+    expect(toMarkdown(r.value)).toContain("Moments : petit-déjeuner, soir");
+    expect(parseMeals(toJson(r.value)).ok).toBe(true);
+  });
+  it("still refuses an unknown slot, and says which are known", () => {
+    expect(texts(parseMeals(md("goûter")))[0]).toMatch(/inconnu \(petit-déjeuner, midi ou soir\)/);
   });
 });

@@ -21,7 +21,7 @@ async function people() {
   return { ...ctx, alice, bob, admin };
 }
 
-const meals = (names: string[], slots: ("lunch" | "dinner")[] = ["lunch"]): MealsDoc => ({
+const meals = (names: string[], slots: ("breakfast" | "lunch" | "dinner")[] = ["lunch"]): MealsDoc => ({
   format: "diet-tracker/meals@1",
   meals: names.map((name) => ({ name, slots, ingredients: [{ name: "riz", quantity: 80, unit: "g" }] })),
 });
@@ -58,7 +58,7 @@ describe("who can reach the data", () => {
     expect((await send(ctx, bob, "PATCH", `/api/stock/${aStock[0]!.id}`, { quantity: 0 })).statusCode).toBe(404); // 0 would delete
 
     // Nothing changed for A.
-    expect(((await send(ctx, alice, "GET", "/api/meals")).json() as Json).meals).toHaveLength(2);
+    expect(((await send(ctx, alice, "GET", "/api/meals")).json() as Json).meals).toHaveLength(3);
     expect(((await send(ctx, alice, "GET", "/api/stock")).json() as Json).items).toEqual(aStock);
   });
 
@@ -91,10 +91,10 @@ describe("who can reach the data", () => {
       await send(ctx, c, "POST", "/api/stock/import", { doc: exampleStock, mode: "replace" });
     }
     const count = (t: string) => (ctx.db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get() as { n: number }).n;
-    expect([count("meals"), count("meal_ingredients"), count("stock_items")]).toEqual([4, 12, 8]);
+    expect([count("meals"), count("meal_ingredients"), count("stock_items")]).toEqual([6, 16, 8]);
     expect((await send(ctx, ctx.alice, "DELETE", "/api/me", { confirm: "alice@example.test" })).statusCode).toBe(204);
-    expect([count("meals"), count("meal_ingredients"), count("stock_items")]).toEqual([2, 6, 4]);
-    expect(((await send(ctx, ctx.bob, "GET", "/api/meals")).json() as Json).meals).toHaveLength(2);
+    expect([count("meals"), count("meal_ingredients"), count("stock_items")]).toEqual([3, 8, 4]);
+    expect(((await send(ctx, ctx.bob, "GET", "/api/meals")).json() as Json).meals).toHaveLength(3);
   });
 
   it("only userData.ts reads or writes these tables", () => {
@@ -111,8 +111,8 @@ describe("meals", () => {
   it("imports, merges by name and replaces the ingredients of an existing meal", async () => {
     const ctx = await people();
     const first = (await send(ctx, ctx.alice, "POST", "/api/meals/import", { doc: exampleMeals })).json() as Json;
-    expect([first.created, first.updated]).toEqual([2, 0]);
-    expect(first.meals.map((m: Json) => m.name)).toEqual(["Omelette et salade", "Riz sauté aux légumes"]);
+    expect([first.created, first.updated]).toEqual([3, 0]);
+    expect(first.meals.map((m: Json) => m.name)).toEqual(["Flocons d'avoine au lait", "Omelette et salade", "Riz sauté aux légumes"]);
     const id = first.meals.find((m: Json) => m.name === "Omelette et salade").id;
 
     const changed = meals(["omelette ET salade", "Soupe"], ["dinner"]);
@@ -122,15 +122,15 @@ describe("meals", () => {
     const omelette = second.meals.find((m: Json) => m.id === id);
     expect(omelette).toMatchObject({ name: "omelette ET salade", slots: ["dinner"] }); // same meal, kept id
     expect(omelette.ingredients.map((i: Json) => i.name)).toEqual(["œuf", "sel"]); // order kept
-    expect(second.meals).toHaveLength(3);
+    expect(second.meals).toHaveLength(4);
   });
 
   it("deletes a meal with its ingredients", async () => {
     const ctx = await people();
     const r = (await send(ctx, ctx.alice, "POST", "/api/meals/import", { doc: exampleMeals })).json() as Json;
     const after = (await send(ctx, ctx.alice, "DELETE", `/api/meals/${r.meals[0].id}`)).json() as Json;
-    expect(after.meals).toHaveLength(1);
-    expect((ctx.db.prepare("SELECT COUNT(*) AS n FROM meal_ingredients").get() as { n: number }).n).toBe(after.meals[0].ingredients.length);
+    expect(after.meals).toHaveLength(2);
+    expect((ctx.db.prepare("SELECT COUNT(*) AS n FROM meal_ingredients").get() as { n: number }).n).toBe(after.meals.flatMap((m: Json) => m.ingredients).length);
     expect((await send(ctx, ctx.alice, "DELETE", `/api/meals/${r.meals[0].id}`)).statusCode).toBe(404);
   });
 
@@ -181,17 +181,21 @@ describe("stock", () => {
     expect((await add("x\ny", 1)).statusCode).toBe(400);
   });
 
-  it("sets a quantity; zero removes the line; unknown or invalid is refused", async () => {
+  it("sets a quantity; zero keeps the line, only delete removes it; unknown or invalid is refused", async () => {
     const ctx = await people();
     const items = ((await send(ctx, ctx.alice, "POST", "/api/stock/import", { doc: stock([["riz", 500, "g"], ["sel", 5, "g"]]), mode: "replace" })).json() as Json).items as Json[];
     const patch = (id: string, quantity: unknown) => send(ctx, ctx.alice, "PATCH", `/api/stock/${id}`, { quantity });
     expect(((await patch(items[0]!.id, 125.5)).json() as Json).items[0].quantity).toBe(125.5);
-    expect(((await patch(items[0]!.id, 0)).json() as Json).items.map((i: Json) => i.name)).toEqual(["sel"]);
-    expect((await patch(items[0]!.id, 3)).statusCode).toBe(404);
+    const zero = ((await patch(items[0]!.id, 0)).json() as Json).items as Json[];
+    expect(zero.map((i) => [i.name, i.quantity])).toEqual([["riz", 0], ["sel", 5]]); // a known article stays, used up
+    expect((await patch(items[0]!.id, 3)).statusCode).toBe(200); // and can be filled again
     expect((await patch(items[1]!.id, -1)).statusCode).toBe(400);
     expect((await patch(items[1]!.id, "lots")).statusCode).toBe(400);
     expect((await send(ctx, ctx.alice, "PATCH", `/api/stock/${items[1]!.id}`, { quantity: 1, name: "x" })).statusCode).toBe(400);
-    expect(((await send(ctx, ctx.alice, "DELETE", `/api/stock/${items[1]!.id}`)).json() as Json).items).toEqual([]);
+    expect(((await send(ctx, ctx.alice, "DELETE", `/api/stock/${items[1]!.id}`)).json() as Json).items.map((i: Json) => i.name)).toEqual(["riz"]);
+    const gone = ((await send(ctx, ctx.alice, "DELETE", `/api/stock/${items[0]!.id}`)).json() as Json).items;
+    expect(gone).toEqual([]);
+    expect((await patch(items[0]!.id, 1)).statusCode).toBe(404);
   });
 });
 
@@ -302,7 +306,7 @@ describe("suggestion and done", () => {
     expect(await t.stockOf()).toEqual({ riz: 420, lait: 700, "œuf": 2 });
   });
 
-  it("'done' never refuses: it floors at zero, drops empty lines and reports every shortage", async () => {
+  it("'done' never refuses: it floors at zero, keeps the used-up line and reports every shortage", async () => {
     const t = await setup();
     const r = await t.done(t.alice, t.id("Omelette"), "dinner");
     expect(r.statusCode).toBe(200);
@@ -310,7 +314,7 @@ describe("suggestion and done", () => {
       { name: "œuf", quantity: 1, unit: "piece", kind: "short" },
       { name: "sel", quantity: 1, unit: "g", kind: "absent" },
     ]);
-    expect(await t.stockOf()).toEqual({ riz: 500, lait: 200 }); // œuf at 0 is gone, nothing negative
+    expect(await t.stockOf()).toEqual({ riz: 500, lait: 200, "œuf": 0 }); // used up but still listed, nothing negative
   });
 
   it("'done' works with an empty stock and with another unit, which is left alone", async () => {
@@ -349,6 +353,19 @@ describe("suggestion and done", () => {
     await t.done(t.alice, t.id("Omelette"), "lunch", DAY);
     const c = (await t.suggestion()).candidates.find((x: Json) => x.meal.name === "Omelette");
     expect([c.recent, c.lastDone]).toEqual([true, DAY]);
+  });
+
+  it("handles breakfast: stored, proposed in the morning, journaled", async () => {
+    const t = await setup();
+    const doc = meals(["Flocons"], ["breakfast"]);
+    doc.meals[0]!.ingredients = [{ name: "lait", quantity: 100, unit: "ml" }];
+    const imp = (await send(t, t.alice, "POST", "/api/meals/import", { doc })).json() as Json;
+    expect(imp.meals.find((m: Json) => m.name === "Flocons").slots).toEqual(["breakfast"]);
+    const s = await t.suggestion(t.alice, "breakfast");
+    expect(s.candidates.map((c: Json) => c.meal.name)).toEqual(["Flocons"]);
+    expect((await t.suggestion(t.alice, "lunch")).candidates.map((c: Json) => c.meal.name)).not.toContain("Flocons");
+    expect((await t.done(t.alice, t.id("Omelette"), "breakfast")).statusCode).toBe(200); // never refused, whatever the slot
+    expect(((await t.suggestion(t.alice, "breakfast")).candidates[0]).meal.name).toBe("Flocons");
   });
 
   it("keeps the history when a meal is deleted or imported again", async () => {

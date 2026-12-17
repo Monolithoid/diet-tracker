@@ -3,7 +3,7 @@ import { ApiError } from "./api";
 import { el } from "./dom";
 
 export const UNIT_FR = { g: "g", ml: "ml", piece: "pièce" } as const;
-export const SLOT_FR = { lunch: "midi", dinner: "soir" } as const;
+export const SLOT_FR = { breakfast: "petit-déjeuner", lunch: "midi", dinner: "soir" } as const;
 export const qty = (i: Pick<Ingredient, "quantity" | "unit">) => `${i.quantity} ${UNIT_FR[i.unit]}`;
 
 const ERRORS: Record<string, string> = {
@@ -31,12 +31,12 @@ export async function copy(text: string, button: HTMLButtonElement) {
   setTimeout(() => (button.textContent = label), 1500);
 }
 
-/** "Copy as JSON / Markdown" buttons: what to give back to the AI assistant. */
+/** "Copy as JSON / Markdown" buttons: what to give back to the AI assistant (used-up articles are left out: the format has no zero). */
 export function copyButtons(what: "meals" | "stock", get: () => StoredMeal[] | StoredStockItem[]): HTMLElement {
   const doc = () =>
     what === "meals"
       ? ({ format: MEALS_FORMAT, meals: (get() as StoredMeal[]).map(({ name, slots, ingredients }) => ({ name, slots, ingredients })) } as const)
-      : ({ format: STOCK_FORMAT, items: (get() as StoredStockItem[]).map(({ name, quantity, unit }) => ({ name, quantity, unit })) } as const);
+      : ({ format: STOCK_FORMAT, items: (get() as StoredStockItem[]).filter((i) => i.quantity > 0).map(({ name, quantity, unit }) => ({ name, quantity, unit })) } as const);
   const label = what === "meals" ? "mes repas" : "mon stock";
   const json = el("button", { type: "button", class: "ghost" }, `Copier ${label} en JSON`);
   const md = el("button", { type: "button", class: "ghost" }, `Copier ${label} en Markdown`);

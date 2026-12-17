@@ -70,18 +70,19 @@ export class UserData {
       const t = this.now();
       for (const m of doc.meals) {
         const key = normName(m.name);
+        const breakfast = m.slots.includes("breakfast") ? 1 : 0;
         const lunch = m.slots.includes("lunch") ? 1 : 0;
         const dinner = m.slots.includes("dinner") ? 1 : 0;
         const found = this.db.prepare("SELECT id FROM meals WHERE user_id = ? AND name_key = ?").get(this.userId, key) as { id: string } | undefined;
         let id: string;
         if (found) {
           id = found.id;
-          this.db.prepare("UPDATE meals SET name = ?, lunch = ?, dinner = ?, updated_at = ? WHERE id = ? AND user_id = ?").run(m.name, lunch, dinner, t, id, this.userId);
+          this.db.prepare("UPDATE meals SET name = ?, breakfast = ?, lunch = ?, dinner = ?, updated_at = ? WHERE id = ? AND user_id = ?").run(m.name, breakfast, lunch, dinner, t, id, this.userId);
           this.db.prepare("DELETE FROM meal_ingredients WHERE meal_id = ? AND user_id = ?").run(id, this.userId);
           updated++;
         } else {
           id = randomUUID();
-          this.db.prepare("INSERT INTO meals (id, user_id, name, name_key, lunch, dinner, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(id, this.userId, m.name, key, lunch, dinner, t, t);
+          this.db.prepare("INSERT INTO meals (id, user_id, name, name_key, breakfast, lunch, dinner, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(id, this.userId, m.name, key, breakfast, lunch, dinner, t, t);
           created++;
         }
         m.ingredients.forEach((ing, position) =>
@@ -115,7 +116,7 @@ export class UserData {
   /**
    * "Done": takes the ingredients out of the stock and writes the journal. It never refuses: an ingredient
    * that is absent, in another unit or not enough is reported back (in red) and the stock goes down to 0 at
-   * the lowest. One transaction.
+   * the lowest (the line stays). One transaction.
    */
   markDone(mealId: string, slot: Slot, day: string): DoneResponse {
     const missing: Missing[] = [];
@@ -134,8 +135,8 @@ export class UserData {
         } else {
           const left = round3(Number(row.quantity) - need);
           if (left < 0) missing.push({ name: String(i.name), quantity: round3(-left), unit, kind: "short" });
-          if (left <= 0) this.db.prepare("DELETE FROM stock_items WHERE id = ? AND user_id = ?").run(String(row.id), this.userId);
-          else this.db.prepare("UPDATE stock_items SET quantity = ?, updated_at = ? WHERE id = ? AND user_id = ?").run(left, this.now(), String(row.id), this.userId);
+          // Never below 0, and the line stays (an article that ran out is still a known article).
+          this.db.prepare("UPDATE stock_items SET quantity = ?, updated_at = ? WHERE id = ? AND user_id = ?").run(Math.max(0, left), this.now(), String(row.id), this.userId);
         }
       }
       this.db
@@ -212,13 +213,9 @@ export class UserData {
     return this.listStock();
   }
 
-  /** Sets a quantity; 0 removes the line. */
+  /** Sets a quantity. 0 keeps the line ("épuisé"): a known article stays in the list; only `deleteStock` removes it. */
   setStockQuantity(id: string, quantity: number): StoredStockItem[] {
-    const q = round3(quantity);
-    const r =
-      q <= 0
-        ? this.db.prepare("DELETE FROM stock_items WHERE id = ? AND user_id = ?").run(id, this.userId)
-        : this.db.prepare("UPDATE stock_items SET quantity = ?, updated_at = ? WHERE id = ? AND user_id = ?").run(q, this.now(), id, this.userId);
+    const r = this.db.prepare("UPDATE stock_items SET quantity = ?, updated_at = ? WHERE id = ? AND user_id = ?").run(round3(quantity), this.now(), id, this.userId);
     if (Number(r.changes) === 0) throw new HttpError(404, "item_not_found");
     return this.listStock();
   }

@@ -8,6 +8,9 @@ export interface FormatIssue {
 
 const TYPE_FR: Record<string, string> = { number: "un nombre", int: "un nombre entier", string: "du texte", array: "une liste", object: "un objet", boolean: "vrai ou faux" };
 
+/** "a, b ou c" */
+const orList = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} ou ${xs[xs.length - 1]}`);
+
 export function pathOf(p: PropertyKey[]): string {
   return p.reduce<string>((acc, k) => (typeof k === "number" ? `${acc}[${k}]` : acc ? `${acc}.${String(k)}` : String(k)), "");
 }
@@ -27,7 +30,7 @@ function describe(issue: z.core.$ZodIssue): string {
       if (i.origin === "array") return `au plus ${i.maximum} éléments`;
       return `doit être au plus ${i.maximum}`;
     case "invalid_value":
-      return `valeur attendue : ${(i.values as unknown[]).map((v) => JSON.stringify(v)).join(" ou ")}`;
+      return `valeur attendue : ${orList((i.values as unknown[]).map((v) => JSON.stringify(v)))}`;
     case "invalid_format":
       return issue.message === "Invalid string: must match pattern /^[^\\p{Cc}]+$/u" ? "ne doit pas contenir de retour à la ligne ni de caractère de contrôle" : issue.message;
     case "unrecognized_keys":
