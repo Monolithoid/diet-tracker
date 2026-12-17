@@ -176,6 +176,7 @@ function showApp(me: Me) {
     Object.assign(me, m);
     fillWho();
   });
+  panel.append(deleteAccountBox(me));
   panel.hidden = true;
   gear.setAttribute("aria-expanded", "false");
   gear.onclick = () => {
@@ -208,7 +209,6 @@ function showApp(me: Me) {
       who,
       settings,
       out,
-      deleteAccountBox(me),
     ),
     el("small", {}, "Suggestions générales, pas un avis médical."),
   );

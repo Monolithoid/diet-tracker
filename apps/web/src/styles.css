@@ -150,3 +150,4 @@ button.icon.big .ico { width: 1.9rem; height: 1.9rem; stroke-width: 2.6; }
 .photo { width: 2rem; height: 2rem; border-radius: 50%; }
 .who-row { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
 .settings { display: grid; gap: .5rem; }
+.profile { display: grid; gap: .75rem; }
