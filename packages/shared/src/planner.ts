@@ -106,11 +106,12 @@ export function suggest(input: SuggestInput): Candidate[] {
       return { meal, missing, feasible: missing.length === 0, lastDone, recent: age >= 0 && age < ROTATION_DAYS };
     });
   const group = (c: Candidate) => (c.feasible ? 0 : 2) + (c.recent ? 1 : 0);
+  const lack = (c: Candidate) => (c.feasible ? 0 : c.missing.length);
   const when = (c: Candidate) => (c.lastDone === null ? -Infinity : dayNumber(c.lastDone));
   cands.sort(
     (a, b) =>
       group(a) - group(b) ||
-      (a.feasible ? 0 : a.missing.length - b.missing.length) ||
+      lack(a) - lack(b) ||
       when(a) - when(b) ||
       a.meal.name.localeCompare(b.meal.name, "fr") ||
       a.meal.id.localeCompare(b.meal.id),
@@ -128,4 +129,105 @@ export interface SuggestionResponse {
 export interface DoneResponse {
   /** What the stock did not cover (it never blocks): shown in red afterwards. */
   missing: Missing[];
+}
+
+// ---- The plan of the week and the shopping list ----
+
+export const PLAN_DAYS = 7;
+/** Plans and journals only make sense for current dates; this also keeps date arithmetic safe. */
+export const isPlanDay = (s: string) => isDay(s) && s >= "2020-01-01" && s <= "2100-12-31";
+
+export function addDays(day: string, n: number): string {
+  return new Date((dayNumber(day) + n) * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** What is left in the stock once a meal is cooked: never below 0, a used-up line stays. */
+export function consume(stock: PlannerStockItem[], meal: Pick<PlannerMeal, "ingredients">): PlannerStockItem[] {
+  return stock.map((s) => {
+    const need = meal.ingredients.find((i) => i.unit === s.unit && normName(i.name) === normName(s.name));
+    return need ? { ...s, quantity: Math.max(0, round3(s.quantity - need.quantity)) } : s;
+  });
+}
+
+export interface PlanDraft {
+  day: string;
+  slot: Slot;
+  mealId: string;
+}
+
+export interface GeneratePlanInput {
+  meals: PlannerMeal[];
+  stock: PlannerStockItem[];
+  /** First day of the plan (today, from the browser). */
+  from: string;
+  /** Last day each meal was done up to `from`, keyed by normName(meal name). */
+  lastDone: Record<string, string>;
+  /** Slots that are already settled (meals done): left alone. */
+  fixed?: { day: string; slot: Slot }[];
+  days?: number;
+}
+
+/**
+ * A plan for `days` days, three slots a day, in time order. For each slot the best candidate of `suggest` is
+ * taken, on a stock that goes down as the plan goes (so feasible meals come first, then the rotation spreads
+ * the others). Nothing is forbidden: when the stock is empty it still plans, and the shopping list shows what to buy.
+ */
+export function generatePlan(input: GeneratePlanInput): PlanDraft[] {
+  const days = input.days ?? PLAN_DAYS;
+  const fixed = new Set((input.fixed ?? []).map((f) => `${f.day}|${f.slot}`));
+  let stock = input.stock;
+  const lastDone = { ...input.lastDone };
+  const out: PlanDraft[] = [];
+  for (let n = 0; n < days; n++) {
+    const day = addDays(input.from, n);
+    for (const slot of ["breakfast", "lunch", "dinner"] as const) {
+      if (fixed.has(`${day}|${slot}`)) continue;
+      const best = suggest({ meals: input.meals, stock, slot, day, lastDone })[0];
+      if (!best) continue;
+      out.push({ day, slot, mealId: best.meal.id });
+      stock = consume(stock, best.meal);
+      lastDone[normName(best.meal.name)] = day;
+    }
+  }
+  return out;
+}
+
+export interface ShoppingItem {
+  name: string;
+  quantity: number;
+  unit: Unit;
+}
+
+const collator = new Intl.Collator("fr", { sensitivity: "base" });
+
+/**
+ * What to buy for these meals: the sum of their ingredients minus the stock, same name and same unit
+ * (no conversion: an article stocked in another unit is not counted). Only what is short is listed.
+ */
+export function shoppingList(planned: Pick<PlannerMeal, "ingredients">[], stock: PlannerStockItem[]): ShoppingItem[] {
+  const need = new Map<string, ShoppingItem>();
+  for (const meal of planned)
+    for (const i of meal.ingredients) {
+      const key = `${normName(i.name)}|${i.unit}`;
+      const cur = need.get(key);
+      need.set(key, cur ? { ...cur, quantity: round3(cur.quantity + i.quantity) } : { name: i.name, quantity: i.quantity, unit: i.unit });
+    }
+  const have = new Map(stock.map((s) => [`${normName(s.name)}|${s.unit}`, s.quantity]));
+  const list: ShoppingItem[] = [];
+  for (const [key, item] of need) {
+    const missing = round3(item.quantity - (have.get(key) ?? 0));
+    if (missing > 0) list.push({ ...item, quantity: missing });
+  }
+  return list.sort((a, b) => collator.compare(a.name, b.name) || a.unit.localeCompare(b.unit));
+}
+
+export interface PlanEntry {
+  day: string;
+  slot: Slot;
+  mealId: string;
+  mealName: string;
+  done: boolean;
+}
+export interface ShoppingLine extends ShoppingItem {
+  checked: boolean;
 }

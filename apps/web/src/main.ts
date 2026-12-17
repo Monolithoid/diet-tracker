@@ -5,6 +5,7 @@ import { ApiError, deleteMe, getMe, logout } from "./api";
 import { el } from "./dom";
 import { mountImportPanel } from "./import-panel";
 import { mountMealsPanel } from "./meals-panel";
+import { mountShoppingPanel } from "./shopping-panel";
 import { mountStockPanel } from "./stock-panel";
 
 const app = document.getElementById("app")!;
@@ -47,10 +48,10 @@ function deleteAccountBox(me: Me): HTMLElement {
   return el("details", { class: "delete" }, el("summary", {}, "Supprimer mon compte"), form);
 }
 
-type Tab = "meals" | "stock" | "import" | "admin";
+type Tab = "meals" | "stock" | "shopping" | "import" | "admin";
 
 function showApp(me: Me) {
-  const tabs: [Tab, string][] = [["meals", "Repas"], ["stock", "Stock"], ["import", "Importer"], ...(me.role === "admin" ? ([["admin", "Administration"]] as [Tab, string][]) : [])];
+  const tabs: [Tab, string][] = [["meals", "Repas"], ["stock", "Stock"], ["shopping", "Courses"], ["import", "Importer"], ...(me.role === "admin" ? ([["admin", "Administration"]] as [Tab, string][]) : [])];
   let tab: Tab = tabs.find(([id]) => id === location.hash.slice(1))?.[0] ?? "meals";
   let open = false;
 
@@ -94,6 +95,7 @@ function showApp(me: Me) {
     if (tab === "admin") mountAdminPanel(main, me);
     else if (tab === "import") mountImportPanel(main);
     else if (tab === "stock") mountStockPanel(main);
+    else if (tab === "shopping") mountShoppingPanel(main);
     else mountMealsPanel(main);
   };
   const go = (next: Tab) => {

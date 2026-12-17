@@ -84,4 +84,15 @@ td input[type=number] { width: 7rem; margin: 0; }
 .suggest h2, h2 { margin-top: 0; }
 .lack-list { padding-left: 1.2rem; }
 
+.plan-day { margin-bottom: 1rem; }
+.plan-day h3 { margin: .75rem 0 .25rem; }
+.plan-day h3::first-letter { text-transform: uppercase; }
+.plan-row { display: flex; gap: .5rem; align-items: center; margin: .25rem 0; flex-wrap: wrap; }
+.plan-slot { width: 8.5rem; color: var(--mute); }
+.plan-row select { flex: 1; min-width: 12rem; margin: 0; }
+.plan-done { color: var(--acc); font-weight: 700; }
+.shopping { list-style: none; padding: 0; }
+.shopping li { padding: .35rem 0; border-bottom: 1px solid var(--line); }
+.shopping label { display: flex; gap: .5rem; align-items: center; cursor: pointer; }
+.shopping input[type=checkbox] { width: 1.3rem; height: 1.3rem; margin: 0; }
 .period { margin: 1.5rem 0 .5rem; border-bottom: 1px solid var(--line); padding-bottom: .25rem; }

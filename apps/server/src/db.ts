@@ -105,6 +105,24 @@ DROP TABLE meal_log;
 ALTER TABLE meal_log_new RENAME TO meal_log;
 CREATE INDEX meal_log_user_meal ON meal_log(user_id, name_key, day);
 `,
+  // 5: the plan of the week and the ticked shopping lines
+  `
+CREATE TABLE plan_entries (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  day TEXT NOT NULL,
+  slot TEXT NOT NULL CHECK (slot IN ('breakfast', 'lunch', 'dinner')),
+  meal_id TEXT NOT NULL REFERENCES meals(id) ON DELETE CASCADE,
+  done INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1)),
+  UNIQUE (user_id, day, slot)
+);
+CREATE TABLE shopping_checks (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name_key TEXT NOT NULL,
+  unit TEXT NOT NULL CHECK (unit IN ('g', 'ml', 'piece')),
+  PRIMARY KEY (user_id, name_key, unit)
+);
+`,
 ];
 
 /** `upTo` stops after that many migrations: only for tests that check an upgrade from an older database. */
