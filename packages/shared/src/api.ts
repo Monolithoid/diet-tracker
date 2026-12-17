@@ -12,15 +12,16 @@ export const meSchema = z.strictObject({
   name: z.string().nullable(),
   /** Google profile photo: only ever sent back to the person it belongs to. */
   picture: z.string().nullable(),
+  /** Chosen by the person themself. */
+  nickname: z.string().nullable(),
+  avatar: z.string().nullable(),
   role: roleSchema,
 });
 export type Me = z.infer<typeof meSchema>;
 
 /** What the admin sees of an account. There is no field for content, by design. */
 export const adminUserSchema = meSchema.omit({ name: true, picture: true }).extend({
-  /** Chosen by the admin: the person's real name is never shown here. */
-  nickname: z.string().nullable(),
-  avatar: z.string().nullable(),
+  /** Chosen by the person: the real name is never shown here. */
   active: z.boolean(),
   createdAt: z.number(),
   lastLoginAt: z.number().nullable(),
@@ -37,10 +38,15 @@ export type Invite = z.infer<typeof inviteSchema>;
 export const userPatchSchema = z.strictObject({
   active: z.boolean().optional(),
   role: roleSchema.optional(),
-  nickname: z.string().trim().max(30).nullable().optional(),
-  avatar: z.string().trim().max(8).nullable().optional(),
 });
 export type UserPatch = z.infer<typeof userPatchSchema>;
+
+/** What a person chooses to be called, here and on the admin page. */
+export const profileSchema = z.strictObject({
+  nickname: z.string().trim().max(30).nullable(),
+  avatar: z.string().trim().max(8).nullable(),
+});
+export type Profile = z.infer<typeof profileSchema>;
 
 /** Deleting one's own account asks to type the e-mail address back. */
 export const deleteMeSchema = z.strictObject({ confirm: z.string() });

@@ -35,7 +35,7 @@ export class Service {
   ) {}
 
   private toUser(r: Row): User {
-    return { id: String(r.id), email: String(r.email), name: r.name === null ? null : String(r.name), picture: r.picture == null ? null : String(r.picture), role: r.role as Role, active: Number(r.active) === 1 };
+    return { id: String(r.id), email: String(r.email), name: r.name === null ? null : String(r.name), picture: r.picture == null ? null : String(r.picture), nickname: r.nickname == null ? null : String(r.nickname), avatar: r.avatar == null ? null : String(r.avatar), role: r.role as Role, active: Number(r.active) === 1 };
   }
   private row(id: string): Row {
     const r = this.db.prepare("SELECT * FROM users WHERE id = ?").get(id) as Row | undefined;
@@ -50,7 +50,7 @@ export class Service {
     if (existing) return this.toUser(existing);
     const id = randomUUID();
     this.db.prepare("INSERT INTO users (id, email, role, created_at) VALUES (?, ?, ?, ?)").run(id, e, role, this.now());
-    return { id, email: e, name: null, picture: null, role, active: true };
+    return { id, email: e, name: null, picture: null, nickname: null, avatar: null, role, active: true };
   }
 
   /** The configured first admin: created if missing, promoted and re-enabled if not. */
@@ -92,19 +92,23 @@ export class Service {
   }
 
   /** Admin changes. An admin cannot change their own account, so one active admin always remains. */
-  updateUser(actorId: string, id: string, patch: { active?: boolean; role?: Role; nickname?: string | null; avatar?: string | null }): User {
-    const own = actorId === id;
-    if (own && (patch.active !== undefined || patch.role !== undefined)) throw new HttpError(400, "cannot_modify_self");
+  updateUser(actorId: string, id: string, patch: { active?: boolean; role?: Role }): User {
+    if (actorId === id) throw new HttpError(400, "cannot_modify_self");
     this.row(id);
     tx(this.db, () => {
-      if (patch.nickname !== undefined) this.db.prepare("UPDATE users SET nickname = ? WHERE id = ?").run(patch.nickname || null, id);
-      if (patch.avatar !== undefined) this.db.prepare("UPDATE users SET avatar = ? WHERE id = ?").run(patch.avatar || null, id);
       if (patch.role) this.db.prepare("UPDATE users SET role = ? WHERE id = ?").run(patch.role, id);
       if (patch.active !== undefined) {
         this.db.prepare("UPDATE users SET active = ? WHERE id = ?").run(patch.active ? 1 : 0, id);
         if (!patch.active) this.db.prepare("DELETE FROM auth_sessions WHERE user_id = ?").run(id);
       }
     });
+    return this.toUser(this.row(id));
+  }
+
+  /** A person chooses their own nickname and avatar; empty means none. */
+  updateProfile(id: string, p: { nickname: string | null; avatar: string | null }): User {
+    this.row(id);
+    this.db.prepare("UPDATE users SET nickname = ?, avatar = ? WHERE id = ?").run(p.nickname || null, p.avatar || null, id);
     return this.toUser(this.row(id));
   }
 

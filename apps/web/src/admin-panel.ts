@@ -25,14 +25,7 @@ export function mountAdminPanel(root: HTMLElement, me: Me) {
     }
   };
 
-  const nickCell = (u: AdminUser) => {
-    const avatar = el("input", { type: "text", class: "avatar-input", maxLength: 8, value: u.avatar ?? "", placeholder: "🙂", ariaLabel: "Avatar" });
-    const nick = el("input", { type: "text", maxLength: 30, value: u.nickname ?? "", placeholder: "surnom", ariaLabel: "Surnom" });
-    const save = () => void run(() => patchUser(u.id, { nickname: nick.value, avatar: avatar.value }));
-    avatar.onchange = save;
-    nick.onchange = save;
-    return el("div", { class: "nick" }, avatar, nick);
-  };
+  const nickCell = (u: AdminUser) => (u.avatar || u.nickname ? `${u.avatar ?? ""} ${u.nickname ?? ""}`.trim() : "");
 
   const render = (users: AdminUser[]) => {
     const rows = users.map((u) => {
@@ -66,7 +59,7 @@ export function mountAdminPanel(root: HTMLElement, me: Me) {
       el(
         "table",
         {},
-        el("thead", {}, el("tr", {}, ...["E-mail", "Avatar et surnom", "Rôle", "État", "Dernière connexion", "Dernière activité", ""].map((h) => el("th", {}, h)))),
+        el("thead", {}, el("tr", {}, ...["E-mail", "Surnom", "Rôle", "État", "Dernière connexion", "Dernière activité", ""].map((h) => el("th", {}, h)))),
         el("tbody", {}, ...rows),
       ),
     );

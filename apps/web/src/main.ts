@@ -1,7 +1,7 @@
 import "./styles.css";
 import type { Me } from "@diet/shared";
 import { mountAdminPanel } from "./admin-panel";
-import { ApiError, deleteMe, getMe, logout } from "./api";
+import { ApiError, deleteMe, getMe, logout, saveProfile } from "./api";
 import { el } from "./dom";
 import { icon, type IconName } from "./icons";
 import { mountImportPanel } from "./import-panel";
@@ -48,6 +48,23 @@ function showLogin() {
       ),
     ),
   );
+}
+
+function profileBox(me: Me, onSaved: (m: Me) => void): HTMLElement {
+  const avatar = el("input", { type: "text", class: "avatar-input", maxLength: 8, value: me.avatar ?? "", placeholder: "🙂", ariaLabel: "Avatar (un emoji)" });
+  const nick = el("input", { type: "text", maxLength: 30, value: me.nickname ?? "", placeholder: "surnom", ariaLabel: "Surnom" });
+  const msg = el("p", { class: "status bad", role: "alert" });
+  const save = async () => {
+    msg.textContent = "";
+    try {
+      onSaved(await saveProfile(nick.value.trim() || null, avatar.value.trim() || null));
+    } catch {
+      msg.textContent = "Enregistrement impossible.";
+    }
+  };
+  avatar.onchange = () => void save();
+  nick.onchange = () => void save();
+  return el("div", { class: "profile" }, el("small", {}, "Ton surnom et ton avatar (les seuls visibles par l'administrateur)"), el("div", { class: "nick" }, avatar, nick), msg);
 }
 
 function deleteAccountBox(me: Me): HTMLElement {
@@ -153,6 +170,13 @@ function showApp(me: Me) {
     b.onclick = () => go(id);
     return [id, b] as const;
   });
+  const who = el("span", { class: "who" });
+  const fillWho = () =>
+    who.replaceChildren(
+      ...(me.picture ? [el("img", { class: "photo", src: me.picture, alt: "", referrerPolicy: "no-referrer" })] : []),
+      `${me.avatar ? `${me.avatar} ` : ""}${me.nickname ?? me.name ?? me.email}`,
+    );
+  fillWho();
   drawer.append(
     el("img", {
       class: "brand",
@@ -169,19 +193,11 @@ function showApp(me: Me) {
     el(
       "div",
       { class: "account" },
-      el(
-        "span",
-        { class: "who" },
-        me.picture
-          ? el("img", {
-              class: "photo",
-              src: me.picture,
-              alt: "",
-              referrerPolicy: "no-referrer",
-            })
-          : null,
-        me.name ?? me.email,
-      ),
+      who,
+      profileBox(me, (m) => {
+        Object.assign(me, m);
+        fillWho();
+      }),
       out,
       deleteAccountBox(me),
     ),

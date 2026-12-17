@@ -161,3 +161,16 @@ describe("first administrator", () => {
     await again.app.close();
   });
 });
+
+describe("nickname and avatar", () => {
+  it("a person sets their own, the admin sees them, and nobody else can change them", async () => {
+    const { app, admin, alice } = await twoPeople();
+    const set = await app.inject(json(alice.cookie, "PATCH", "/api/me", { nickname: "Lutin", avatar: "🦊" }));
+    expect(set.statusCode).toBe(200);
+    expect(set.json()).toMatchObject({ nickname: "Lutin", avatar: "🦊" });
+    const users = (await app.inject({ url: "/api/admin/users", headers: { cookie: admin.cookie } })).json() as { users: { email: string; nickname: string | null }[] };
+    expect(users.users.find((u) => u.email === "alice@example.test")?.nickname).toBe("Lutin");
+    const bad = await app.inject(json(alice.cookie, "PATCH", "/api/me", { nickname: "x".repeat(31), avatar: null }));
+    expect(bad.statusCode).toBe(400);
+  });
+});

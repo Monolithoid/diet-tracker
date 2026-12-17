@@ -35,9 +35,10 @@ export async function getMe(): Promise<Me | null> {
 type Users = { users: AdminUser[] };
 export const listUsers = () => call<Users>("GET", "/api/admin/users");
 export const inviteUser = (email: string, role: "admin" | "user") => call<Users>("POST", "/api/admin/users", { email, role });
-export const patchUser = (id: string, patch: { active?: boolean; role?: "admin" | "user"; nickname?: string | null; avatar?: string | null }) => call<Users>("PATCH", `/api/admin/users/${encodeURIComponent(id)}`, patch);
+export const patchUser = (id: string, patch: { active?: boolean; role?: "admin" | "user"; }) => call<Users>("PATCH", `/api/admin/users/${encodeURIComponent(id)}`, patch);
 export const removeInvitation = (id: string) => call<Users>("DELETE", `/api/admin/users/${encodeURIComponent(id)}`);
 export const logout = () => call<void>("POST", "/auth/logout");
+export const saveProfile = (nickname: string | null, avatar: string | null) => call<Me>("PATCH", "/api/me", { nickname, avatar });
 export const deleteMe = (confirm: string) => call<void>("DELETE", "/api/me", { confirm });
 
 export const getMeals = () => call<{ meals: StoredMeal[] }>("GET", "/api/meals");

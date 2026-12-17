@@ -2,7 +2,7 @@ import fastifyRateLimit from "@fastify/rate-limit";
 import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import { existsSync } from "node:fs";
-import { deleteMeSchema, inviteSchema, userPatchSchema } from "@diet/shared";
+import { deleteMeSchema, inviteSchema, profileSchema, userPatchSchema } from "@diet/shared";
 import type { ZodType } from "zod";
 import { registerAuth, type Auth, type AuthConfig } from "./auth";
 import { registerDataRoutes } from "./dataRoutes";
@@ -89,8 +89,13 @@ export async function buildApp(opts: AppOptions) {
   };
 
   app.get("/api/me", async (req) => {
-    const { id, email, name, picture, role } = me(req);
-    return { id, email, name, picture, role };
+    const { id, email, name, picture, nickname, avatar, role } = me(req);
+    return { id, email, name, picture, nickname, avatar, role };
+  });
+
+  app.patch("/api/me", async (req) => {
+    const u = service.updateProfile(me(req).id, parse(profileSchema, req.body));
+    return { id: u.id, email: u.email, name: u.name, picture: u.picture, nickname: u.nickname, avatar: u.avatar, role: u.role };
   });
 
   app.delete("/api/me", async (req, reply: FastifyReply) => {
