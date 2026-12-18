@@ -26,7 +26,7 @@ function showLogin() {
       el("p", {}, "Des idées de repas selon ton stock, et la liste de courses. Accès sur invitation."),
       el("p", { class: "status bad", role: "alert" }, why ?? ""),
       el("a", { class: "button", href: "/auth/login" }, "Se connecter avec Google"),
-      el("p", { class: "note" }, el("a", { href: "/format" }, "Format d'import (page publique)")),
+      el("p", { class: "note" }, el("a", { href: "/format" }, "Format d'import (page publique)"), " · ", el("a", { href: "/privacy" }, "Confidentialité")),
     ),
   );
 }
@@ -73,6 +73,7 @@ function showApp(me: Me) {
     el("img", { class: "brand", src: "/logo-wide.png", alt: "Darkbouff — No Eat Run" }),
     ...tabButtons.map(([, b]) => b),
     el("a", { class: "tab", href: "/format" }, "Format d'import"),
+    el("a", { class: "tab", href: "/privacy" }, "Confidentialité"),
     el("div", { class: "account" }, el("span", {}, me.name ?? me.email), out, deleteAccountBox(me)),
     el("small", {}, "Suggestions générales, pas un avis médical."),
   );
