@@ -78,3 +78,38 @@ describe("public format pages", () => {
     expect((await app.inject("/nothing")).statusCode).toBe(404);
   });
 });
+
+describe("privacy page", () => {
+  const get = async (url: string, lang?: string) => (await build()).inject({ url, headers: lang ? { "accept-language": lang } : {} });
+
+  it("follows the browser's language, by quality", async () => {
+    expect((await get("/privacy", "en-GB,en;q=0.9,fr;q=0.8")).body).toContain('<html lang="en">');
+    expect((await get("/privacy", "fr-CH, fr;q=0.9, en;q=0.8")).body).toContain('<html lang="fr">');
+    expect((await get("/privacy", "en;q=0.5, fr;q=0.9")).body).toContain('<html lang="fr">');
+    expect((await get("/privacy", "de-DE,de;q=0.9,en;q=0.4")).body).toContain('<html lang="en">');
+  });
+
+  it("falls back to French when nothing matches or the header is missing", async () => {
+    expect((await get("/privacy")).body).toContain('<html lang="fr">');
+    expect((await get("/privacy", "de,ja;q=0.8")).body).toContain('<html lang="fr">');
+    expect((await get("/privacy", "*;q=0.1,;;")).body).toContain('<html lang="fr">');
+  });
+
+  it("lets the person pick a language, whatever the browser says", async () => {
+    const en = await get("/privacy/en", "fr");
+    expect(en.body).toContain('<html lang="en">');
+    expect(en.body).toContain('href="/privacy/fr"');
+    const fr = await get("/privacy/fr", "en");
+    expect(fr.body).toContain('<html lang="fr">');
+    expect(fr.body).toContain('href="/privacy/en"');
+    expect((await get("/privacy/de")).statusCode).toBe(404);
+  });
+
+  it("is static, script-free, and varies on the language", async () => {
+    const r = await get("/privacy", "en");
+    expect(r.headers.vary).toContain("Accept-Language");
+    expect(r.headers["content-language"]).toBe("en");
+    expect(String(r.headers["content-security-policy"])).toContain("default-src 'none'");
+    expect(r.body).not.toContain("<script");
+  });
+});

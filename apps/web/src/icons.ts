@@ -1,7 +1,7 @@
 /** Small line icons drawn with SVG elements (nothing is parsed from text). */
 const NS = "http://www.w3.org/2000/svg";
 
-export type IconName = "play" | "gear" | "trash" | "check" | "next" | "plus" | "meal" | "stock" | "cart" | "import" | "admin" | "format";
+export type IconName = "play" | "gear" | "trash" | "check" | "next" | "plus" | "meal" | "stock" | "cart" | "import" | "admin" | "format" | "lock";
 
 const node = (tag: string, attrs: Record<string, string>) => {
   const n = document.createElementNS(NS, tag);
@@ -40,6 +40,8 @@ function shapes(name: IconName): Element[] {
       return [path("M12 4v11"), path("M7.5 10.5L12 15l4.5-4.5"), path("M4 19h16")];
     case "admin":
       return [path("M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6z")];
+    case "lock":
+      return [node("rect", { x: "5", y: "11", width: "14", height: "9", rx: "1.5" }), path("M8 11V8a4 4 0 0 1 8 0v3")];
     case "format":
       return [path("M7 3h7l4 4v14H7z"), path("M14 3v4h4"), path("M9.5 12h5M9.5 16h5")];
   }

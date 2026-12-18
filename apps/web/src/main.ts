@@ -46,6 +46,8 @@ function showLogin() {
         "p",
         { class: "note" },
         el("a", { href: "/format" }, "Format d'import (page publique)"),
+        " · ",
+        el("a", { href: "/privacy" }, "Confidentialité"),
       ),
     ),
   );
@@ -131,6 +133,7 @@ function showApp(me: Me) {
       icon("format"),
       "Format d'import",
     ),
+    el("a", { class: "tab", href: "/privacy" }, icon("lock"), "Confidentialité"),
     el(
       "div",
       { class: "account" },

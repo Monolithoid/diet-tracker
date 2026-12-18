@@ -7,6 +7,7 @@ import type { ZodType } from "zod";
 import { registerAuth, type Auth, type AuthConfig } from "./auth";
 import { registerDataRoutes } from "./dataRoutes";
 import type { DB } from "./db";
+import { registerPrivacy } from "./privacyPage";
 import { registerPublicFormat } from "./publicFormat";
 import { HttpError, Service, type User } from "./service";
 
@@ -65,6 +66,7 @@ export async function buildApp(opts: AppOptions) {
 
   app.get("/healthz", async () => ({ ok: true }));
   registerPublicFormat(app);
+  registerPrivacy(app);
 
   let auth: Auth | undefined;
   if (opts.auth) auth = registerAuth(app, service, opts.auth, opts.rateLimit ?? true);
