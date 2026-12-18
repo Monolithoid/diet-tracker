@@ -1,6 +1,7 @@
 import { SLOTS, slotForHour, type Candidate, type Missing, type Slot } from "@diet/shared";
 import { getSuggestion, markDone } from "./api";
 import { el } from "./dom";
+import { iconButton } from "./icons";
 import { errorText, lackText, nowDay, qty, SLOT_FR } from "./shared-ui";
 
 /**
@@ -11,6 +12,7 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void): { sh
   let slot: Slot = slotForHour(new Date().getHours());
   let candidates: Candidate[] = [];
   let index = 0;
+  let eaten: string | null = null; // name of the meal just validated: shown as finished instead of a new proposal
   const card = el("div", { class: "suggest" });
   const message = el("div", { role: "status" });
 
@@ -33,6 +35,7 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void): { sh
   };
 
   const afterDone = (name: string, missing: Missing[]) => {
+    eaten = name;
     message.replaceChildren(
       el("p", { class: "status ok" }, `« ${name} » est noté fait, le stock est mis à jour.`),
       ...(missing.length
@@ -47,6 +50,7 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void): { sh
   const pick = (s: Slot) => {
     if (s === slot) return;
     slot = s;
+    eaten = null;
     message.replaceChildren();
     void load();
   };
@@ -62,12 +66,22 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void): { sh
     );
     const head = el("h2", {}, `Proposition pour ${WHEN[slot]}`);
     const c = candidates[index];
+    if (eaten !== null) {
+      const again = el("button", { type: "button", class: "ghost" }, "Proposer un autre repas");
+      again.onclick = () => {
+        eaten = null;
+        message.replaceChildren();
+        render();
+      };
+      card.replaceChildren(head, picker, el("section", { class: "meal" }, el("h3", {}, "Bon appétit !"), el("p", { class: "status ok" }, `« ${eaten} » est validé pour ${WHEN[slot]}.`)), el("p", { class: "actions" }, again));
+      return;
+    }
     if (!c) {
       card.replaceChildren(head, el("p", { class: "note" }, `Aucun repas prévu pour ${SLOT_FR[slot]}. Importe des repas avec ce moment (« Moments : ${SLOT_FR[slot]} »).`), picker);
       return;
     }
     const missingBy = new Map(c.missing.map((m) => [m.name, m]));
-    const done = el("button", { type: "button" }, "C'est fait");
+    const done = iconButton("check", "C'est fait");
     done.onclick = async () => {
       done.disabled = true; // one click, one meal
       try {
@@ -78,7 +92,7 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void): { sh
         message.replaceChildren(el("p", { class: "status bad" }, errorText(e)));
       }
     };
-    const other = el("button", { type: "button", class: "ghost" }, "Autre proposition");
+    const other = iconButton("next", "Autre proposition", { cls: "ghost" });
     other.disabled = candidates.length < 2;
     other.onclick = () => {
       index = (index + 1) % candidates.length;
@@ -110,6 +124,7 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void): { sh
     /** The person chose this meal in their list: show it first, for that slot. */
     show(mealId: string, s: Slot) {
       slot = s;
+      eaten = null;
       message.replaceChildren();
       void load(false, mealId);
     },

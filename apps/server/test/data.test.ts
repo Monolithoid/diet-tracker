@@ -80,7 +80,7 @@ describe("who can reach the data", () => {
     await send(ctx, ctx.alice, "POST", "/api/stock/import", { doc: exampleStock, mode: "replace" });
     expect(((await send(ctx, ctx.admin, "GET", "/api/meals")).json() as Json).meals).toEqual([]); // the admin's own
     const users = (await send(ctx, ctx.admin, "GET", "/api/admin/users")).json() as Json;
-    for (const u of users.users) expect(Object.keys(u).sort()).toEqual(["active", "createdAt", "email", "id", "lastLoginAt", "lastSeenAt", "name", "role"]);
+    for (const u of users.users) expect(Object.keys(u).sort()).toEqual(["active", "avatar", "createdAt", "email", "id", "lastLoginAt", "lastSeenAt", "nickname", "role"]);
     expect(JSON.stringify(users)).not.toMatch(/riz|œuf|carotte/);
   });
 
@@ -449,6 +449,9 @@ describe("plan and shopping", () => {
   const DAY = "2026-12-17";
   const setup = async () => {
     const ctx = await people();
+    const pt = (day: string, slot: string) => ({ day, slot });
+    const range = (cookie: string, start: [string, string], end: [string, string]) => send(ctx, cookie, "PUT", "/api/plan/range", { start: pt(...start), end: pt(...end) });
+    await range(ctx.alice, [DAY, "breakfast"], ["2026-12-23", "dinner"]); // the week from the 17th, chosen before there are meals
     const imp = (await send(ctx, ctx.alice, "POST", "/api/meals/import", { mode: "add", doc: {
       format: "diet-tracker/meals@1",
       meals: [
@@ -460,9 +463,6 @@ describe("plan and shopping", () => {
     } })).json() as Json;
     await send(ctx, ctx.alice, "POST", "/api/stock/import", { mode: "replace", doc: stock([["riz", 1000, "g"], ["lait", 100, "ml"]]) });
     const id = (n: string) => imp.meals.find((m: Json) => m.name === n).id as string;
-    const pt = (day: string, slot: string) => ({ day, slot });
-    const range = (cookie: string, start: [string, string], end: [string, string]) => send(ctx, cookie, "PUT", "/api/plan/range", { start: pt(...start), end: pt(...end) });
-    await range(ctx.alice, [DAY, "breakfast"], ["2026-12-23", "dinner"]); // the week from the 17th
     const plan = async (cookie = ctx.alice) => ((await send(ctx, cookie, "GET", "/api/plan")).json() as Json).entries as Json[];
     const generate = async (cookie = ctx.alice, from = DAY) => ((await send(ctx, cookie, "POST", "/api/plan/generate", { from })).json() as Json).entries as Json[];
     const shopping = async (cookie = ctx.alice) => ((await send(ctx, cookie, "GET", "/api/shopping")).json() as Json).lines as Json[];
@@ -556,6 +556,22 @@ describe("plan and shopping", () => {
     expect((await send(t, t.alice, "PUT", `/api/plan/${DAY}/breakfast`, { mealId: t.id("Flocons"), from: DAY })).json()).toEqual({ error: "out_of_range" });
     expect((await send(t, t.alice, "PUT", `/api/plan/2026-12-18/lunch`, { mealId: t.id("Riz"), from: DAY })).statusCode).toBe(409);
     expect((await send(t, t.alice, "PUT", `/api/plan/${DAY}/lunch`, { mealId: t.id("Riz"), from: DAY })).statusCode).toBe(200);
+  });
+
+  it("widening the range plans the added meals at once and the shopping follows; the others are left alone", async () => {
+    const t = await setup();
+    await t.range(t.alice, [DAY, "lunch"], [DAY, "dinner"]);
+    const before = await t.generate();
+    expect(before).toHaveLength(2);
+    const small = (await t.shopping()).length;
+    const r = (await t.range(t.alice, [DAY, "lunch"], ["2026-12-19", "dinner"])).json() as Json; // two more days
+    expect(r.entries).toHaveLength(8); // lunch+dinner of the 17th kept, the 18th and 19th planned
+    expect((r.entries as Json[]).slice(0, 2)).toEqual(before); // what was there did not change
+    expect((await t.shopping()).length).toBeGreaterThan(small); // flocons, lait... for the new breakfasts
+    const narrower = (await t.range(t.alice, [DAY, "lunch"], [DAY, "dinner"])).json() as Json;
+    expect(narrower.entries).toEqual(before);
+    const again = (await t.range(t.alice, [DAY, "lunch"], ["2026-12-19", "dinner"])).json() as Json; // widened again: the kept entries come back
+    expect(again.entries).toEqual(r.entries);
   });
 
   it("generating drops the days before today", async () => {
@@ -750,7 +766,7 @@ describe("editing a meal and liking it", () => {
   it("keeps what points at the meal: the plan, the 'j'aime', and the history follows the new name", async () => {
     const t = await setup();
     const rizId = t.id("Riz sauté");
-    await send(t, t.alice, "PUT", "/api/plan/range", { start: { day: DAY, slot: "breakfast" }, end: { day: DAY, slot: "dinner" } });
+    await send(t, t.alice, "PUT", "/api/plan/range", { start: { day: DAY, slot: "lunch" }, end: { day: DAY, slot: "lunch" } });
     await send(t, t.alice, "PUT", `/api/plan/${DAY}/lunch`, { mealId: rizId, from: DAY });
     await send(t, t.alice, "PUT", `/api/meals/${rizId}/like`, { liked: true });
     await send(t, t.alice, "POST", `/api/meals/${rizId}/done`, { slot: "lunch", day: "2026-12-16" });

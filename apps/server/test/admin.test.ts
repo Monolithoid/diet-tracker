@@ -28,7 +28,7 @@ describe("administration", () => {
     const body = (await app.inject({ url: "/api/admin/users", headers: { cookie: admin.cookie } })).json() as { users: Record<string, unknown>[] };
     expect(body.users.map((u) => u.email)).toEqual([ADMIN, "alice@example.test"]);
     for (const u of body.users) {
-      expect(Object.keys(u).sort()).toEqual(["active", "createdAt", "email", "id", "lastLoginAt", "lastSeenAt", "name", "role"]);
+      expect(Object.keys(u).sort()).toEqual(["active", "avatar", "createdAt", "email", "id", "lastLoginAt", "lastSeenAt", "nickname", "role"].sort());
     }
   });
 
@@ -159,5 +159,18 @@ describe("first administrator", () => {
     expect(again.service.listUsers().find((u) => u.email === ADMIN)).toMatchObject({ active: true, role: "admin" });
     void service;
     await again.app.close();
+  });
+});
+
+describe("nickname and avatar", () => {
+  it("a person sets their own, the admin sees them, and nobody else can change them", async () => {
+    const { app, admin, alice } = await twoPeople();
+    const set = await app.inject(json(alice.cookie, "PATCH", "/api/me", { nickname: "Lutin", avatar: "🦊" }));
+    expect(set.statusCode).toBe(200);
+    expect(set.json()).toMatchObject({ nickname: "Lutin", avatar: "🦊" });
+    const users = (await app.inject({ url: "/api/admin/users", headers: { cookie: admin.cookie } })).json() as { users: { email: string; nickname: string | null }[] };
+    expect(users.users.find((u) => u.email === "alice@example.test")?.nickname).toBe("Lutin");
+    const bad = await app.inject(json(alice.cookie, "PATCH", "/api/me", { nickname: "x".repeat(31), avatar: null }));
+    expect(bad.statusCode).toBe(400);
   });
 });

@@ -25,6 +25,8 @@ export function mountAdminPanel(root: HTMLElement, me: Me) {
     }
   };
 
+  const nickCell = (u: AdminUser) => (u.avatar || u.nickname ? `${u.avatar ?? ""} ${u.nickname ?? ""}`.trim() : "");
+
   const render = (users: AdminUser[]) => {
     const rows = users.map((u) => {
       const mine = u.id === me.id;
@@ -45,7 +47,7 @@ export function mountAdminPanel(root: HTMLElement, me: Me) {
         "tr",
         { class: u.active ? "" : "off" },
         el("td", {}, u.email, mine ? " (toi)" : ""),
-        el("td", {}, u.name ?? ""),
+        el("td", {}, nickCell(u)),
         el("td", {}, u.role === "admin" ? "admin" : "utilisateur"),
         el("td", {}, u.active ? "actif" : "désactivé"),
         el("td", {}, when(u.lastLoginAt)),
@@ -57,7 +59,7 @@ export function mountAdminPanel(root: HTMLElement, me: Me) {
       el(
         "table",
         {},
-        el("thead", {}, el("tr", {}, ...["E-mail", "Nom", "Rôle", "État", "Dernière connexion", "Dernière activité", ""].map((h) => el("th", {}, h)))),
+        el("thead", {}, el("tr", {}, ...["E-mail", "Surnom", "Rôle", "État", "Dernière connexion", "Dernière activité", ""].map((h) => el("th", {}, h)))),
         el("tbody", {}, ...rows),
       ),
     );
