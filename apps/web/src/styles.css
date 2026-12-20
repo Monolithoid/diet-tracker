@@ -67,6 +67,7 @@ th, td { text-align: left; padding: .35rem .6rem; border-bottom: 1px solid var(-
 .slots { color: var(--mute); margin: 0; }
 .invite { margin: 1rem 0; display: flex; gap: .5rem; flex-wrap: wrap; }
 .invite input, .invite select { margin: 0; }
+.invite .check { display: flex; gap: .35rem; align-items: center; }
 .invite button { margin: 0; }
 tr.off { opacity: .55; }
 .row-actions { white-space: nowrap; }
@@ -85,8 +86,9 @@ td input[type=number] { width: 7rem; margin: 0; }
 .lack-list { padding-left: 1.2rem; }
 
 .plan-done { color: var(--acc); font-weight: 700; }
-.shopping { list-style: none; padding: 0; }
-.shopping li { padding: .35rem 0; border-bottom: 1px solid var(--line); }
+.shopping, .covered { list-style: none; padding: 0; }
+.covered li { color: var(--mute); }
+.shopping li, .covered li { padding: .35rem 0; border-bottom: 1px solid var(--line); }
 .shopping label { display: flex; gap: .5rem; align-items: center; cursor: pointer; }
 .shopping input[type=checkbox] { width: 1.3rem; height: 1.3rem; margin: 0; }
 .period { margin: 1.5rem 0 .5rem; border-bottom: 1px solid var(--line); padding-bottom: .25rem; }

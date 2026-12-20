@@ -8,7 +8,7 @@ const SOURCE_FR = { json: "JSON", markdown: "Markdown" } as const;
 
 function preview(doc: ImportDoc): HTMLElement {
   if (doc.kind === "stock") {
-    const rows = doc.doc.items.map((i) => el("tr", {}, el("td", {}, i.name), el("td", {}, qty(i))));
+    const rows = doc.doc.items.map((i) => el("tr", {}, el("td", {}, i.name, i.fresh ? " (frais)" : null), el("td", {}, qty(i))));
     return el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "Article"), el("th", {}, "Quantité"))), el("tbody", {}, ...rows));
   }
   return el(

@@ -295,3 +295,15 @@ describe("breakfast", () => {
     expect(texts(parseMeals(md("goûter")))[0]).toMatch(/inconnu \(petit-déjeuner, midi ou soir\)/);
   });
 });
+
+describe("fresh mark in a Markdown stock", () => {
+  it("reads and writes it, and leaves other names alone", () => {
+    const r = parseStock("# Stock\n\n- 200 g poulet | frais\n- 1 g sel | Longue conservation\n- 1 g thé | vert");
+    expect(r.ok && r.value.items).toEqual([
+      { name: "poulet", quantity: 200, unit: "g", fresh: true },
+      { name: "sel", quantity: 1, unit: "g", fresh: false },
+      { name: "thé | vert", quantity: 1, unit: "g" },
+    ]);
+    expect(r.ok && toMarkdown(r.value)).toContain("- 200 g poulet | frais\n- 1 g sel\n");
+  });
+});

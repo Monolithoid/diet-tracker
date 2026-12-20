@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ingredientSchema, mealSchema, SLOTS, UNITS } from "./core";
+import { ingredientSchema, mealSchema, SLOTS, stockItemSchema, UNITS } from "./core";
 import { isDay, isPlanDay, isRangeValid } from "./planner";
 
 /** Exchanges between the web app and the server for accounts. Account fields only: never meals or stock. */
@@ -56,7 +56,7 @@ export const deleteMeSchema = z.strictObject({ confirm: z.string() });
 export const storedMealSchema = mealSchema.extend({ id: z.string(), liked: z.boolean() });
 export type StoredMeal = z.infer<typeof storedMealSchema>;
 
-export const storedStockItemSchema = ingredientSchema.extend({ id: z.string() });
+export const storedStockItemSchema = stockItemSchema.extend({ id: z.string() });
 export type StoredStockItem = z.infer<typeof storedStockItemSchema>;
 
 /** The documents are checked again by the server (schema and duplicates); this only checks the envelope. */
@@ -69,9 +69,11 @@ export const importStockBodySchema = z.strictObject({ doc: z.unknown(), mode: z.
 export type StockImportMode = "replace" | "add";
 export type MealsImportMode = StockImportMode;
 
-export const addStockBodySchema = ingredientSchema;
-/** 0 removes the line. */
-export const patchStockBodySchema = z.strictObject({ quantity: z.number().min(0).max(100000) });
+export const addStockBodySchema = stockItemSchema;
+/** A new quantity (0 keeps the line, used up), a new conservation, or both. */
+export const patchStockBodySchema = z
+  .strictObject({ quantity: z.number().min(0).max(100000).optional(), fresh: z.boolean().optional() })
+  .refine((b) => b.quantity !== undefined || b.fresh !== undefined, "rien à changer");
 
 export interface MealsImportResult {
   created: number;

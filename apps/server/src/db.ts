@@ -146,6 +146,10 @@ ALTER TABLE users ADD COLUMN avatar TEXT;
   `
 ALTER TABLE users ADD COLUMN picture TEXT;
 `,
+  // 10: fresh stock is eaten first; what was already there counts as long-keeping until the person says otherwise
+  `
+ALTER TABLE stock_items ADD COLUMN fresh INTEGER NOT NULL DEFAULT 0 CHECK (fresh IN (0, 1));
+`,
 ];
 
 /** `upTo` stops after that many migrations: only for tests that check an upgrade from an older database. */

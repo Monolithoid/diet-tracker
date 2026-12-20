@@ -112,7 +112,7 @@ export function registerDataRoutes(app: FastifyInstance, db: DB, now: () => numb
     return { ok: true };
   });
 
-  app.get("/api/shopping", async (req) => ({ lines: data(req).shopping() }));
+  app.get("/api/shopping", async (req) => data(req).shopping());
 
   app.put("/api/shopping/check", async (req) => {
     const b = parse(shoppingCheckBodySchema, req.body);
@@ -140,7 +140,7 @@ export function registerDataRoutes(app: FastifyInstance, db: DB, now: () => numb
   });
 
   app.patch<{ Params: { id: string } }>("/api/stock/:id", async (req) => ({
-    items: data(req).setStockQuantity(req.params.id, parse(patchStockBodySchema, req.body).quantity),
+    items: data(req).updateStock(req.params.id, parse(patchStockBodySchema, req.body)),
   }));
 
   app.delete<{ Params: { id: string } }>("/api/stock/:id", async (req) => ({ items: data(req).deleteStock(req.params.id) }));

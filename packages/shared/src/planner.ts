@@ -41,6 +41,8 @@ export interface PlannerStockItem {
   name: string;
   quantity: number;
   unit: Unit;
+  /** To eat first; otherwise it keeps well (frozen, tinned, dry). */
+  fresh?: boolean;
 }
 
 /** `absent`: not in stock; `unit`: in stock in another unit (no conversion); `short`: not enough. */
@@ -72,6 +74,8 @@ export interface Candidate {
   meal: PlannerMeal;
   missing: Missing[];
   feasible: boolean;
+  /** Ingredients of the meal that the stock has fresh. */
+  fresh: string[];
   /** Last day it was marked done, or null. */
   lastDone: string | null;
   /** Done less than ROTATION_DAYS days ago. */
@@ -93,11 +97,13 @@ export interface SuggestInput {
 /**
  * Candidates for a slot, best first:
  * 1. feasible and not recent, 2. feasible but recent, 3. not feasible and not recent, 4. not feasible and recent.
- * Inside a group: feasible → liked first, then done least recently (never first); not feasible → fewest missing
- * ingredients first, then liked, then least recent.
+ * Inside a group: feasible → most fresh ingredients first, then liked, then done least recently (never first);
+ * not feasible → fewest missing ingredients first, then fresh, liked, least recent.
  * Ties end on the name, so the order is always the same for the same input.
  */
 export function suggest(input: SuggestInput): Candidate[] {
+  // Same unit and something left: otherwise the meal does not use up that fresh article.
+  const freshKeys = new Set(input.stock.filter((s) => s.fresh && s.quantity > 0).map((s) => `${normName(s.name)}|${s.unit}`));
   const cands: Candidate[] = input.meals
     .filter((m) => m.slots.includes(input.slot))
     .map((meal) => {
@@ -106,7 +112,8 @@ export function suggest(input: SuggestInput): Candidate[] {
       // hasOwn: a meal called "constructor" must not find something on Object.prototype
       const lastDone = Object.hasOwn(input.lastDone, key) ? input.lastDone[key]! : null;
       const age = lastDone === null ? Infinity : daysBetween(lastDone, input.day);
-      return { meal, missing, feasible: missing.length === 0, lastDone, recent: age >= 0 && age < ROTATION_DAYS };
+      const fresh = meal.ingredients.filter((i) => freshKeys.has(`${normName(i.name)}|${i.unit}`)).map((i) => i.name);
+      return { meal, missing, feasible: missing.length === 0, fresh, lastDone, recent: age >= 0 && age < ROTATION_DAYS };
     });
   const group = (c: Candidate) => (c.feasible ? 0 : 2) + (c.recent ? 1 : 0);
   const lack = (c: Candidate) => (c.feasible ? 0 : c.missing.length);
@@ -115,6 +122,7 @@ export function suggest(input: SuggestInput): Candidate[] {
     (a, b) =>
       group(a) - group(b) ||
       lack(a) - lack(b) ||
+      b.fresh.length - a.fresh.length ||
       Number(b.meal.liked ?? false) - Number(a.meal.liked ?? false) ||
       when(a) - when(b) ||
       a.meal.name.localeCompare(b.meal.name, "fr") ||
@@ -219,34 +227,44 @@ export function generatePlan(input: GeneratePlanInput): PlanDraft[] {
   return out;
 }
 
-export interface ShoppingItem {
+/** An ingredient of the planned meals: what they need, what the stock gives, what is left to buy. */
+export interface IngredientNeed {
   name: string;
-  quantity: number;
   unit: Unit;
+  needed: number;
+  /** Taken from the stock (deducted from `needed`). */
+  fromStock: number;
+  /** To buy; 0 when the stock covers the need. */
+  quantity: number;
+  /** The stock has this article in another unit: nothing is deducted (no conversion). */
+  stockUnit?: Unit;
 }
 
 const collator = new Intl.Collator("fr", { sensitivity: "base" });
 
-/**
- * What to buy for these meals: the sum of their ingredients minus the stock, same name and same unit
- * (no conversion: an article stocked in another unit is not counted). Only what is short is listed.
- */
-export function shoppingList(planned: Pick<PlannerMeal, "ingredients">[], stock: PlannerStockItem[]): ShoppingItem[] {
-  const need = new Map<string, ShoppingItem>();
+/** The sum of the ingredients of these meals against the stock, same name and same unit (no conversion). */
+export function ingredientNeeds(planned: Pick<PlannerMeal, "ingredients">[], stock: PlannerStockItem[]): IngredientNeed[] {
+  const need = new Map<string, { name: string; unit: Unit; needed: number }>();
   for (const meal of planned)
     for (const i of meal.ingredients) {
       const key = `${normName(i.name)}|${i.unit}`;
       const cur = need.get(key);
-      need.set(key, cur ? { ...cur, quantity: round3(cur.quantity + i.quantity) } : { name: i.name, quantity: i.quantity, unit: i.unit });
+      need.set(key, cur ? { ...cur, needed: round3(cur.needed + i.quantity) } : { name: i.name, unit: i.unit, needed: i.quantity });
     }
-  const have = new Map(stock.map((s) => [`${normName(s.name)}|${s.unit}`, s.quantity]));
-  const list: ShoppingItem[] = [];
-  for (const [key, item] of need) {
-    const missing = round3(item.quantity - (have.get(key) ?? 0));
-    if (missing > 0) list.push({ ...item, quantity: missing });
-  }
-  return list.sort((a, b) => collator.compare(a.name, b.name) || a.unit.localeCompare(b.unit));
+  const have = new Map(stock.map((s) => [normName(s.name), s]));
+  return [...need.values()]
+    .map((n): IngredientNeed => {
+      const s = have.get(normName(n.name));
+      const fromStock = s && s.unit === n.unit ? Math.min(s.quantity, n.needed) : 0;
+      const other = s && s.unit !== n.unit && s.quantity > 0 ? { stockUnit: s.unit } : {};
+      return { ...n, fromStock, quantity: round3(n.needed - fromStock), ...other };
+    })
+    .sort((a, b) => collator.compare(a.name, b.name) || a.unit.localeCompare(b.unit));
 }
+
+/** What to buy for these meals: only what is short. */
+export const shoppingList = (planned: Pick<PlannerMeal, "ingredients">[], stock: PlannerStockItem[]): IngredientNeed[] =>
+  ingredientNeeds(planned, stock).filter((n) => n.quantity > 0);
 
 export interface PlanEntry {
   day: string;
@@ -255,6 +273,12 @@ export interface PlanEntry {
   mealName: string;
   done: boolean;
 }
-export interface ShoppingLine extends ShoppingItem {
+export interface ShoppingLine extends IngredientNeed {
   checked: boolean;
+}
+export interface ShoppingResponse {
+  /** To buy. */
+  lines: ShoppingLine[];
+  /** Entirely covered by the stock. */
+  covered: IngredientNeed[];
 }

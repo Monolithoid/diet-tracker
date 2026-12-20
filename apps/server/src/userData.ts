@@ -8,12 +8,13 @@ import {
   type BuyResponse,
   type DoneResponse,
   generatePlan,
-  shoppingList,
+  ingredientNeeds,
   inRange,
   pointIndex,
   type PlanRange,
   type PlanEntry,
-  type ShoppingLine,
+  type ShoppingResponse,
+  type StockItem,
   type Unit,
   type Missing,
   type Meal,
@@ -308,11 +309,12 @@ export class UserData {
   // ---- Shopping ----
 
   /** What is missing for the chosen meals not yet done, minus the stock; with the ticked lines. */
-  shopping(): ShoppingLine[] {
+  shopping(): ShoppingResponse {
     const byId = new Map(this.listMeals().map((m) => [m.id, m]));
     const planned = this.planEntries().filter((e) => !e.done).flatMap((e) => byId.get(e.mealId) ?? []);
     const ticked = new Set((this.db.prepare("SELECT name_key, unit FROM shopping_checks WHERE user_id = ?").all(this.userId) as Row[]).map((r) => `${r.name_key}|${r.unit}`));
-    const list = shoppingList(planned, this.listStock());
+    const needs = ingredientNeeds(planned, this.listStock());
+    const list = needs.filter((n) => n.quantity > 0);
     // A tick only lives as long as its line: a line that went away (plan changed, stock enough) loses its tick.
     const live = new Set(list.map((i) => `${normName(i.name)}|${i.unit}`));
     for (const k of ticked) {
@@ -320,7 +322,7 @@ export class UserData {
       const [nameKey, unit] = k.split("|") as [string, string];
       this.db.prepare("DELETE FROM shopping_checks WHERE user_id = ? AND name_key = ? AND unit = ?").run(this.userId, nameKey, unit);
     }
-    return list.map((i) => ({ ...i, checked: ticked.has(`${normName(i.name)}|${i.unit}`) }));
+    return { lines: list.map((i) => ({ ...i, checked: ticked.has(`${normName(i.name)}|${i.unit}`) })), covered: needs.filter((n) => n.quantity === 0) };
   }
 
   setCheck(name: string, unit: Unit, checked: boolean) {
@@ -340,13 +342,13 @@ export class UserData {
     const skipped: { name: string; reason: string }[] = [];
     let bought = 0;
     tx(this.db, () => {
-      for (const item of this.shopping().filter((l) => l.checked)) {
+      for (const item of this.shopping().lines.filter((l) => l.checked)) {
         const row = this.stockRow(normName(item.name));
         if (item.quantity > MAX_QUANTITY) {
           skipped.push({ name: item.name, reason: `la quantité dépasserait ${MAX_QUANTITY} ${unitLabel(item.unit)}` });
           continue;
         }
-        if (!row) this.insertStock(item);
+        if (!row) this.insertStock({ name: item.name, quantity: item.quantity, unit: item.unit });
         else if (row.unit !== item.unit) {
           skipped.push({ name: item.name, reason: `déjà au stock en ${unitLabel(String(row.unit))}, pas en ${unitLabel(item.unit)} (pas de conversion)` });
           continue;
@@ -371,6 +373,7 @@ export class UserData {
         name: String(r.name),
         quantity: Number(r.quantity),
         unit: r.unit as Ingredient["unit"],
+        ...(Number(r.fresh) === 1 ? { fresh: true } : {}),
       })),
     );
   }
@@ -379,10 +382,16 @@ export class UserData {
     return this.db.prepare("SELECT * FROM stock_items WHERE user_id = ? AND name_key = ?").get(this.userId, key) as Row | undefined;
   }
 
-  private insertStock(item: Ingredient) {
+  private insertStock(item: StockItem) {
     this.db
-      .prepare("INSERT INTO stock_items (id, user_id, name, name_key, quantity, unit, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-      .run(randomUUID(), this.userId, item.name, normName(item.name), round3(item.quantity), item.unit, this.now());
+      .prepare("INSERT INTO stock_items (id, user_id, name, name_key, quantity, unit, fresh, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(randomUUID(), this.userId, item.name, normName(item.name), round3(item.quantity), item.unit, item.fresh ? 1 : 0, this.now());
+  }
+
+  /** Adds to an existing line; the conservation only changes when it is said. */
+  private addToRow(row: Row, item: StockItem) {
+    const fresh = item.fresh === undefined ? Number(row.fresh) : Number(item.fresh);
+    this.db.prepare("UPDATE stock_items SET quantity = ?, fresh = ?, updated_at = ? WHERE id = ? AND user_id = ?").run(round3(Number(row.quantity) + item.quantity), fresh, this.now(), String(row.id), this.userId);
   }
 
   private checkStockSize() {
@@ -407,7 +416,7 @@ export class UserData {
         } else if (round3(Number(row.quantity) + item.quantity) > MAX_QUANTITY) {
           skipped.push({ name: item.name, reason: `le total dépasserait ${MAX_QUANTITY} ${unitLabel(item.unit)}` });
         } else {
-          this.db.prepare("UPDATE stock_items SET quantity = ?, updated_at = ? WHERE id = ? AND user_id = ?").run(round3(Number(row.quantity) + item.quantity), this.now(), String(row.id), this.userId);
+          this.addToRow(row, item);
           updated++;
         }
       }
@@ -417,21 +426,23 @@ export class UserData {
   }
 
   /** Adds to a line, or creates it. Another unit for the same ingredient is refused. */
-  addStock(item: Ingredient): StoredStockItem[] {
+  addStock(item: StockItem): StoredStockItem[] {
     tx(this.db, () => {
       const row = this.stockRow(normName(item.name));
       if (!row) this.insertStock(item);
       else if (row.unit !== item.unit) throw new HttpError(409, "unit_conflict");
       else if (round3(Number(row.quantity) + item.quantity) > MAX_QUANTITY) throw new HttpError(409, "quantity_too_large");
-      else this.db.prepare("UPDATE stock_items SET quantity = ?, updated_at = ? WHERE id = ? AND user_id = ?").run(round3(Number(row.quantity) + item.quantity), this.now(), String(row.id), this.userId);
+      else this.addToRow(row, item);
       this.checkStockSize();
     });
     return this.listStock();
   }
 
   /** Sets a quantity. 0 keeps the line ("épuisé"): a known article stays in the list; only `deleteStock` removes it. */
-  setStockQuantity(id: string, quantity: number): StoredStockItem[] {
-    const r = this.db.prepare("UPDATE stock_items SET quantity = ?, updated_at = ? WHERE id = ? AND user_id = ?").run(round3(quantity), this.now(), id, this.userId);
+  updateStock(id: string, patch: { quantity?: number | undefined; fresh?: boolean | undefined }): StoredStockItem[] {
+    const quantity = patch.quantity === undefined ? null : round3(patch.quantity);
+    const fresh = patch.fresh === undefined ? null : Number(patch.fresh);
+    const r = this.db.prepare("UPDATE stock_items SET quantity = COALESCE(?, quantity), fresh = COALESCE(?, fresh), updated_at = ? WHERE id = ? AND user_id = ?").run(quantity, fresh, this.now(), id, this.userId);
     if (Number(r.changes) === 0) throw new HttpError(404, "item_not_found");
     return this.listStock();
   }

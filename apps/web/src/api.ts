@@ -1,4 +1,4 @@
-import type { AdminUser, BuyResponse, DoneResponse, PlanEntry, PlanRange, ShoppingLine, Unit, Ingredient, Slot, SuggestionResponse, MealsDoc, MealsImportResult, Me, StockDoc, StockImportMode, StockImportResult, StoredMeal, StoredStockItem } from "@diet/shared";
+import type { AdminUser, BuyResponse, DoneResponse, PlanEntry, PlanRange, ShoppingResponse, StockItem, Unit, Slot, SuggestionResponse, MealsDoc, MealsImportResult, Me, StockDoc, StockImportMode, StockImportResult, StoredMeal, StoredStockItem } from "@diet/shared";
 
 export class ApiError extends Error {
   constructor(
@@ -50,8 +50,8 @@ export const deleteMeal = (id: string) => call<{ meals: StoredMeal[] }>("DELETE"
 type Items = { items: StoredStockItem[] };
 export const getStock = () => call<Items>("GET", "/api/stock");
 export const importStock = (doc: StockDoc, mode: StockImportMode) => call<StockImportResult>("POST", "/api/stock/import", { doc, mode });
-export const addStock = (item: Ingredient) => call<Items>("POST", "/api/stock", item);
-export const setStockQuantity = (id: string, quantity: number) => call<Items>("PATCH", `/api/stock/${encodeURIComponent(id)}`, { quantity });
+export const addStock = (item: StockItem) => call<Items>("POST", "/api/stock", item);
+export const updateStock = (id: string, patch: { quantity?: number; fresh?: boolean }) => call<Items>("PATCH", `/api/stock/${encodeURIComponent(id)}`, patch);
 export const deleteStock = (id: string) => call<Items>("DELETE", `/api/stock/${encodeURIComponent(id)}`);
 
 export const getSuggestion = (slot: Slot, day: string, pick?: string) =>
@@ -63,6 +63,6 @@ export const putRange = (range: PlanRange) => call<{ range: PlanRange; entries: 
 export const generatePlan = (from: string) => call<{ entries: PlanEntry[] }>("POST", "/api/plan/generate", { from });
 export const setPlanEntry = (day: string, slot: Slot, mealId: string, from: string) => call<{ ok: true }>("PUT", `/api/plan/${day}/${slot}`, { mealId, from });
 export const removePlanEntry = (day: string, slot: Slot) => call<{ ok: true }>("DELETE", `/api/plan/${day}/${slot}`);
-export const getShopping = () => call<{ lines: ShoppingLine[] }>("GET", "/api/shopping");
+export const getShopping = () => call<ShoppingResponse>("GET", "/api/shopping");
 export const checkShopping = (name: string, unit: Unit, checked: boolean) => call<{ ok: true }>("PUT", "/api/shopping/check", { name, unit, checked });
 export const buyChecked = () => call<BuyResponse>("POST", "/api/shopping/buy", {});

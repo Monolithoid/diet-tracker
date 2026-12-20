@@ -22,6 +22,10 @@ export const ingredientSchema = z.strictObject({
 });
 export type Ingredient = z.infer<typeof ingredientSchema>;
 
+/** A stock line also says whether it is fresh (to eat first). Left out: it keeps well (frozen, tinned, dry). */
+export const stockItemSchema = ingredientSchema.extend({ fresh: z.boolean().optional() });
+export type StockItem = z.infer<typeof stockItemSchema>;
+
 export const mealSchema = z.strictObject({
   name: nameText(100),
   slots: z.array(z.enum(SLOTS)).min(1).max(SLOTS.length).refine((a) => new Set(a).size === a.length, "moment en double"),
@@ -37,7 +41,7 @@ export type MealsDoc = z.infer<typeof mealsDocSchema>;
 
 export const stockDocSchema = z.strictObject({
   format: z.literal(STOCK_FORMAT),
-  items: z.array(ingredientSchema).min(1).max(1000),
+  items: z.array(stockItemSchema).min(1).max(1000),
 });
 export type StockDoc = z.infer<typeof stockDocSchema>;
 

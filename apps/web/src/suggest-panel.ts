@@ -112,6 +112,7 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void): { sh
           return el("li", { class: m ? "lack" : "" }, `${qty(i)} ${i.name}`, m ? ` (${lackText(m)})` : null);
         })),
         note,
+        c.fresh.length ? el("p", { class: "note" }, `Frais à utiliser : ${c.fresh.join(", ")}.`) : null,
       ),
       el("p", { class: "actions" }, done, other),
       el("p", { class: "note" }, `${index + 1} / ${candidates.length}`),

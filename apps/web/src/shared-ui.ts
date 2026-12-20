@@ -42,7 +42,7 @@ export function copyButtons(what: "meals" | "stock", get: () => StoredMeal[] | S
   const doc = () =>
     what === "meals"
       ? ({ format: MEALS_FORMAT, meals: (get() as StoredMeal[]).map(({ name, slots, ingredients }) => ({ name, slots, ingredients })) } as const)
-      : ({ format: STOCK_FORMAT, items: (get() as StoredStockItem[]).filter((i) => i.quantity > 0).map(({ name, quantity, unit }) => ({ name, quantity, unit })) } as const);
+      : ({ format: STOCK_FORMAT, items: (get() as StoredStockItem[]).filter((i) => i.quantity > 0).map(({ name, quantity, unit, fresh }) => ({ name, quantity, unit, ...(fresh ? { fresh } : {}) })) } as const);
   const label = what === "meals" ? "mes repas" : "mon stock";
   const json = el("button", { type: "button", class: "ghost" }, `Copier ${label} en JSON`);
   const md = el("button", { type: "button", class: "ghost" }, `Copier ${label} en Markdown`);
