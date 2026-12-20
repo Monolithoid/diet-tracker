@@ -1,5 +1,5 @@
 import { UNITS, type StoredStockItem, type Unit } from "@diet/shared";
-import { addStock, deleteStock, getStock, setStockQuantity } from "./api";
+import { addStock, deleteStock, getStock, updateStock } from "./api";
 import { el } from "./dom";
 import { iconButton } from "./icons";
 import { copyButtons, errorText, UNIT_FR } from "./shared-ui";
@@ -35,42 +35,47 @@ export function mountStockPanel(root: HTMLElement) {
           input.value = String(i.quantity);
           return;
         }
-        void run(() => setStockQuantity(i.id, Number(input.value)));
+        void run(() => updateStock(i.id, { quantity: Number(input.value) }));
       };
       const used = el("button", { type: "button", class: "ghost" }, "Épuisé");
       used.title = "Mettre à 0 : l'article reste dans la liste";
       used.disabled = i.quantity <= 0;
-      used.onclick = () => void run(() => setStockQuantity(i.id, 0));
+      used.onclick = () => void run(() => updateStock(i.id, { quantity: 0 }));
       const remove = iconButton("trash", `Retirer ${i.name} de la liste`, { cls: "ghost bad" });
       remove.onclick = () => void run(() => deleteStock(i.id));
+      const keeping = el("select", { ariaLabel: `Conservation de ${i.name}` }, el("option", { value: "long" }, "Longue conservation"), el("option", { value: "fresh" }, "Frais"));
+      keeping.value = i.fresh ? "fresh" : "long";
+      keeping.onchange = () => void run(() => updateStock(i.id, { fresh: keeping.value === "fresh" }));
       const out = i.quantity <= 0;
-      return el("tr", { class: out ? "lack" : "" }, el("td", {}, i.name, out ? " (épuisé)" : null), el("td", {}, input), el("td", {}, UNIT_FR[i.unit]), el("td", { class: "row-actions" }, used, remove));
+      return el("tr", { class: out ? "lack" : "" }, el("td", {}, i.name, out ? " (épuisé)" : null), el("td", {}, input), el("td", {}, UNIT_FR[i.unit]), el("td", {}, keeping), el("td", { class: "row-actions" }, used, remove));
     });
-    list.replaceChildren(el("table", {}, el("thead", {}, el("tr", {}, ...["Article", "Quantité", "Unité", ""].map((h) => el("th", {}, h)))), el("tbody", {}, ...rows)));
+    list.replaceChildren(el("table", {}, el("thead", {}, el("tr", {}, ...["Article", "Quantité", "Unité", "Conservation", ""].map((h) => el("th", {}, h)))), el("tbody", {}, ...rows)));
     copy.replaceChildren(copyButtons("stock", () => items));
   };
 
   const name = el("input", { type: "text", required: true, maxLength: 80, placeholder: "article (ex. riz)", ariaLabel: "Nom de l'article", autocomplete: "off" });
   const quantity = el("input", { type: "number", required: true, min: "0.001", step: "any", placeholder: "quantité", ariaLabel: "Quantité à ajouter" });
   const unit = el("select", { ariaLabel: "Unité" }, ...UNITS.map((u) => el("option", { value: u }, UNIT_FR[u])));
+  const fresh = el("input", { type: "checkbox" });
   const submit = iconButton("plus", "Ajouter au stock", { type: "submit", cls: "big" });
-  const form = el("form", { class: "invite" }, name, quantity, unit, submit);
+  const form = el("form", { class: "invite" }, name, quantity, unit, el("label", { class: "check" }, fresh, " frais"), submit);
   form.onsubmit = (ev) => {
     ev.preventDefault();
     if (submit.disabled) return;
     submit.disabled = true;
-    void run(() => addStock({ name: name.value.trim(), quantity: Number(quantity.value), unit: unit.value as Unit })).then(() => {
+    void run(() => addStock({ name: name.value.trim(), quantity: Number(quantity.value), unit: unit.value as Unit, ...(fresh.checked ? { fresh: true } : {}) })).then(() => {
       submit.disabled = false;
       if (!message.textContent) {
         name.value = "";
         quantity.value = "";
+        fresh.checked = false;
       }
     });
   };
 
   root.append(
     el("h1", {}, "Stock"),
-    el("p", { class: "note" }, "Ce que tu as. Un article à 0 reste dans la liste, en rouge (épuisé) ; « Épuisé » met un article à 0 d'un clic ; la corbeille le supprime. Ajouter un article déjà présent additionne les quantités. Les articles épuisés ne sont pas copiés."),
+    el("p", { class: "note" }, "Ce que tu as. Un article à 0 reste dans la liste, en rouge (épuisé) ; « Épuisé » met un article à 0 d'un clic ; la corbeille le supprime. Ajouter un article déjà présent additionne les quantités. Les articles épuisés ne sont pas copiés. Marque « Frais » ce qui se garde peu : les repas qui l'utilisent sont proposés en premier (surgelé, conserve et sec restent en longue conservation)."),
     form,
     message,
     list,

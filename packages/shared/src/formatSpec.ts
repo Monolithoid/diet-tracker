@@ -39,7 +39,7 @@ export const exampleStock: StockDoc = {
   items: [
     { name: "riz", quantity: 1000, unit: "g" },
     { name: "œuf", quantity: 6, unit: "piece" },
-    { name: "carotte", quantity: 4, unit: "piece" },
+    { name: "carotte", quantity: 4, unit: "piece", fresh: true },
     { name: "huile d'olive", quantity: 500, unit: "ml" },
   ],
 };
@@ -89,7 +89,8 @@ ${exampleMealsMarkdown.trimEnd()}
 
 ## Stock — JSON
 
-Champ \`format\` : \`${STOCK_FORMAT}\`.
+Champ \`format\` : \`${STOCK_FORMAT}\`. \`fresh\` (facultatif) : \`true\` pour un produit frais, à manger en premier ;
+absent ou \`false\` pour la longue conservation (surgelé, conserve, sec). Les repas qui utilisent du frais sont proposés d'abord.
 
 \`\`\`json
 ${toJson(exampleStock)}
@@ -97,7 +98,8 @@ ${toJson(exampleStock)}
 
 ## Stock — Markdown
 
-Première ligne \`# Stock\`, puis une ligne \`- quantité unité nom\` par article.
+Première ligne \`# Stock\`, puis une ligne \`- quantité unité nom\` par article, avec \`| frais\` à la fin
+pour un produit frais.
 
 \`\`\`markdown
 ${exampleStockMarkdown.trimEnd()}
@@ -118,5 +120,5 @@ export const AI_PROMPT_FR = `Tu m'aides à préparer mes repas et mon stock pour
 
 1. Pose-moi tes questions une par une, en attendant ma réponse à chacune : mes repas habituels du petit-déjeuner, du midi et du soir, mes contraintes (allergies, régime, aliments évités), les quantités par portion, et le contenu de mon placard, de mon frigo et de mon congélateur.
 2. Quand tu as assez d'informations, écris deux documents, chacun seul dans son bloc de code : d'abord les repas, puis le stock, exactement au format décrit dans la spécification qui t'est fournie, en texte à la suite de ce message ou à l'adresse indiquée (JSON ou Markdown, au choix, le même pour les deux). Si tu ne peux pas lire la spécification, dis-le-moi au lieu d'inventer un format.
-3. Utilise uniquement les unités g, ml et pièce : convertis les cuillères, les boîtes et les sachets. Écris chaque ingrédient de la même façon dans les repas et dans le stock.
+3. Utilise uniquement les unités g, ml et pièce : convertis les cuillères, les boîtes et les sachets. Écris chaque ingrédient de la même façon dans les repas et dans le stock. Dans le stock, indique ce qui est frais (pas ce qui est surgelé, en conserve ou sec), comme le décrit la spécification.
 4. Ne donne aucun conseil médical : des idées de repas seulement.`;

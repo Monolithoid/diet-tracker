@@ -9,6 +9,7 @@ import {
   type MealsDoc,
   type Slot,
   type StockDoc,
+  type StockItem,
   type Unit,
 } from "./core";
 import { fromZod, type FormatIssue } from "./issues";
@@ -192,7 +193,7 @@ function parseMarkdown(body: string, lineOffset: number): MdResult | ParseFail {
   const issues: FormatIssue[] = [];
   const lineOf = new Map<string, number>([[kind === "meals" ? "meals" : "items", i + 1 + lineOffset]]);
   const meals: { name: string; slots: Slot[]; ingredients: Ingredient[] }[] = [];
-  const items: Ingredient[] = [];
+  const items: StockItem[] = [];
 
   /** `- 80 g riz`; null (and an issue) when the line cannot be read. */
   const ingredient = (t: string, n: number): Ingredient | null => {
@@ -216,8 +217,10 @@ function parseMarkdown(body: string, lineOffset: number): MdResult | ParseFail {
     if (!t) continue;
     const isItem = /^[-*]\s/.test(t);
     if (kind === "stock") {
-      const ing = isItem ? ingredient(t, i) : (issues.push({ path: at(i), message: LINE_HELP }), null);
-      if (ing) { lineOf.set(`items[${items.length}]`, num(i)); items.push(ing); }
+      // `- 200 g poulet | frais`: the conservation is an optional mark at the end of a stock line.
+      const mark = /\s*\|\s*(frais|longue conservation)$/i.exec(t);
+      const ing = isItem ? ingredient(mark ? t.slice(0, mark.index) : t, i) : (issues.push({ path: at(i), message: LINE_HELP }), null);
+      if (ing) { lineOf.set(`items[${items.length}]`, num(i)); items.push(mark ? { ...ing, fresh: normWord(mark[1]!) === "frais" } : ing); }
       continue;
     }
     const h2 = /^##\s+(\S.*)$/.exec(t);
@@ -357,5 +360,5 @@ export function toMarkdown(doc: MealsDoc | StockDoc): string {
     );
     return `# Repas\n\n${blocks.join("\n")}`;
   }
-  return `# Stock\n\n${doc.items.map(ingLine).join("\n")}\n`;
+  return `# Stock\n\n${doc.items.map((i) => `${ingLine(i)}${i.fresh ? " | frais" : ""}`).join("\n")}\n`;
 }

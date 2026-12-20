@@ -1,7 +1,7 @@
-import { addDays, inRange, MAX_RANGE_MEALS, pointFromIndex, pointIndex, slotForHour, SLOTS, type MealPoint, type PlanEntry, type PlanRange, type ShoppingLine, type Slot, type StoredMeal } from "@diet/shared";
+import { addDays, inRange, MAX_RANGE_MEALS, type IngredientNeed, pointFromIndex, pointIndex, slotForHour, SLOTS, type MealPoint, type PlanEntry, type PlanRange, type ShoppingLine, type Slot, type StoredMeal } from "@diet/shared";
 import { buyChecked, checkShopping, generatePlan, getMeals, getPlan, getShopping, putRange, removePlanEntry, setPlanEntry } from "./api";
 import { el } from "./dom";
-import { errorText, nowDay, qty, SLOT_FR } from "./shared-ui";
+import { errorText, nowDay, qty, SLOT_FR, UNIT_FR } from "./shared-ui";
 
 const SHORT: Record<Slot, string> = { breakfast: "Matin", lunch: "Midi", dinner: "Soir" };
 const at = (day: string) => new Date(`${day}T12:00:00`);
@@ -22,6 +22,7 @@ export function mountShoppingPanel(root: HTMLElement) {
   let meals: StoredMeal[] = [];
   let entries: PlanEntry[] = [];
   let lines: ShoppingLine[] = [];
+  let covered: IngredientNeed[] = [];
   let range: PlanRange | null = null;
 
   const message = el("div", { role: "status" });
@@ -36,7 +37,7 @@ export function mountShoppingPanel(root: HTMLElement) {
 
   const loadShopping = async () => {
     try {
-      lines = (await getShopping()).lines;
+      ({ lines, covered } = await getShopping());
     } catch (e) {
       fail(e);
     }
@@ -208,9 +209,23 @@ export function mountShoppingPanel(root: HTMLElement) {
 
   // ---- Shopping list ----
 
+  /** What the stock takes off the ingredients it covers entirely. */
+  const coveredBlock = (): Node[] =>
+    covered.length
+      ? [
+          el("h3", {}, "Décompté du stock, rien à acheter"),
+          el("ul", { class: "covered" }, ...covered.map((c) => el("li", {}, `${c.name} : ${qty({ quantity: c.fromStock, unit: c.unit })} pris sur le stock`))),
+        ]
+      : [];
+  /** How a line to buy was worked out; nothing to say when the stock has none of it. */
+  const detail = (l: ShoppingLine) => {
+    const text = l.fromStock > 0 ? `besoin ${qty({ quantity: l.needed, unit: l.unit })}, ${qty({ quantity: l.fromStock, unit: l.unit })} décomptés du stock` : l.stockUnit ? `au stock en ${UNIT_FR[l.stockUnit]} : non décompté` : "";
+    return text ? el("small", { class: "note" }, ` (${text})`) : null;
+  };
+
   const renderList = () => {
     if (!lines.length) {
-      listBox.replaceChildren(el("p", { class: "note" }, entries.length ? "Rien à acheter : ton stock couvre ces repas." : "Fais d'abord un plan : la liste en découle."));
+      listBox.replaceChildren(el("p", { class: "note" }, entries.length ? "Rien à acheter : ton stock couvre ces repas." : "Fais d'abord un plan : la liste en découle."), ...coveredBlock());
       return;
     }
     const buy = el("button", { type: "button" }, "Ajouter les cochés au stock");
@@ -246,11 +261,12 @@ export function mountShoppingPanel(root: HTMLElement) {
               pending.delete(sent);
             }
           };
-          return el("li", {}, el("label", {}, box, ` ${qty(l)} ${l.name}`));
+          return el("li", {}, el("label", {}, box, el("span", {}, `${qty(l)} ${l.name}`, detail(l))));
         }),
       ),
       el("p", { class: "actions" }, buy),
       el("p", { class: "note" }, "Coche ce que tu as acheté : « Ajouter les cochés au stock » l'ajoute au stock, et la ligne disparaît de la liste."),
+      ...coveredBlock(),
     );
   };
 

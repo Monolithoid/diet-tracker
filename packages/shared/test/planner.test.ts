@@ -157,7 +157,7 @@ describe("suggest", () => {
   });
 });
 
-import { addDays, consume, generatePlan, inRange, isPlanDay, isRangeValid, pointFromIndex, pointIndex, shoppingList, type PlanRange } from "../src";
+import { addDays, consume, generatePlan, ingredientNeeds, inRange, isPlanDay, isRangeValid, pointFromIndex, pointIndex, shoppingList, type PlanRange } from "../src";
 
 const WEEK: PlanRange = { start: { day: "2026-12-17", slot: "breakfast" }, end: { day: "2026-12-23", slot: "dinner" } };
 
@@ -290,18 +290,55 @@ describe("shoppingList", () => {
   const stock: PlannerStockItem[] = [{ name: "riz", quantity: 100, unit: "g" }, { name: "lait", quantity: 1000, unit: "ml" }, { name: "œuf", quantity: 0, unit: "piece" }];
   it("is the sum of the meals minus the stock, only what is short, sorted", () => {
     const list = shoppingList([meal("a", [["riz", 80, "g"], ["œuf", 2, "piece"], ["sel", 1, "g"]]), meal("b", [["Riz", 80, "g"], ["lait", 300, "ml"], ["œuf", 1, "piece"]])], stock);
-    expect(list).toEqual([
+    expect(list).toMatchObject([
       { name: "œuf", quantity: 3, unit: "piece" },
       { name: "riz", quantity: 60, unit: "g" },
       { name: "sel", quantity: 1, unit: "g" },
     ]);
   });
   it("does not count a stock in another unit, and keeps decimals clean", () => {
-    expect(shoppingList([meal("a", [["lait", 2, "piece"]])], stock)).toEqual([{ name: "lait", quantity: 2, unit: "piece" }]);
-    expect(shoppingList([meal("a", [["sucre", 0.1, "g"]]), meal("b", [["sucre", 0.2, "g"]])], [])).toEqual([{ name: "sucre", quantity: 0.3, unit: "g" }]);
+    expect(shoppingList([meal("a", [["lait", 2, "piece"]])], stock)).toMatchObject([{ name: "lait", quantity: 2, unit: "piece" }]);
+    expect(shoppingList([meal("a", [["sucre", 0.1, "g"]]), meal("b", [["sucre", 0.2, "g"]])], [])).toMatchObject([{ name: "sucre", quantity: 0.3, unit: "g" }]);
   });
   it("is empty when everything is in stock", () => {
-    expect(shoppingList([meal("a", [["riz", 100, "g"]])], stock)).toEqual([]);
-    expect(shoppingList([], stock)).toEqual([]);
+    expect(shoppingList([meal("a", [["riz", 100, "g"]])], stock)).toMatchObject([]);
+    expect(shoppingList([], stock)).toMatchObject([]);
+  });
+});
+
+describe("fresh first", () => {
+  const meals = [meal("a", [["poisson", 100, "g"]]), meal("b", [["salade", 100, "g"]])];
+  const stock = [
+    { name: "poisson", quantity: 500, unit: "g" as const },
+    { name: "salade", quantity: 100, unit: "g" as const, fresh: true },
+  ];
+
+  it("proposes the meal that uses fresh stock first, before the liked one", () => {
+    const [first] = suggest({ meals: [{ ...meals[0]!, liked: true }, meals[1]!], stock, slot: "lunch", day: "2026-01-10", lastDone: {} });
+    expect(first!.meal.id).toBe("id-b");
+    expect(first!.fresh).toEqual(["salade"]);
+  });
+
+  it("stops counting an article once the plan has used it up", () => {
+    const range: PlanRange = { start: { day: "2026-01-10", slot: "lunch" }, end: { day: "2026-01-10", slot: "dinner" } };
+    expect(generatePlan({ meals, stock, range, lastDone: {} }).map((d) => d.mealId)).toEqual(["id-b", "id-a"]);
+  });
+});
+
+describe("ingredientNeeds", () => {
+  it("shows what the stock takes off, and what another unit leaves out", () => {
+    const needs = ingredientNeeds(
+      [meal("a", [["riz", 100, "g"], ["lait", 200, "ml"], ["œuf", 2, "piece"]])],
+      [
+        { name: "riz", quantity: 40, unit: "g" },
+        { name: "lait", quantity: 1, unit: "piece" },
+        { name: "œuf", quantity: 6, unit: "piece" },
+      ],
+    );
+    expect(needs).toEqual([
+      { name: "lait", unit: "ml", needed: 200, fromStock: 0, quantity: 200, stockUnit: "piece" },
+      { name: "œuf", unit: "piece", needed: 2, fromStock: 2, quantity: 0 },
+      { name: "riz", unit: "g", needed: 100, fromStock: 40, quantity: 60 },
+    ]);
   });
 });

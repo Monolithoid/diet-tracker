@@ -833,3 +833,20 @@ describe("editing a meal and liking it", () => {
     expect(c).toEqual(["Pâtes", "Riz sauté"]);
   });
 });
+
+describe("fresh stock", () => {
+  it("is kept through add, update, import and shopping", async () => {
+    const t = await people();
+    const call = async (method: "GET" | "POST" | "PATCH", url: string, body?: unknown) => (await send(t, t.alice, method, url, body as never)).json() as Json;
+    const added = await call("POST", "/api/stock", { name: "salade", quantity: 100, unit: "g", fresh: true });
+    const id = (added.items as Json[])[0]!.id as string;
+    // Adding more without saying anything keeps it fresh.
+    expect(((await call("POST", "/api/stock", { name: "salade", quantity: 1, unit: "g" })).items as Json[])[0]).toMatchObject({ quantity: 101, fresh: true });
+    const off = ((await call("PATCH", `/api/stock/${id}`, { fresh: false })).items as Json[])[0]!;
+    expect(off).toMatchObject({ quantity: 101 });
+    expect(off.fresh).toBeUndefined();
+    const imported = await call("POST", "/api/stock/import", { doc: { format: "diet-tracker/stock@1", items: [{ name: "salade", quantity: 1, unit: "g", fresh: true }] }, mode: "add" });
+    expect((imported.items as Json[])[0]).toMatchObject({ quantity: 102, fresh: true });
+    expect((await send(t, t.alice, "PATCH", `/api/stock/${id}`, {})).statusCode).toBe(400);
+  });
+});
