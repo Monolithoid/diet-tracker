@@ -195,6 +195,21 @@ function showApp(me: Me) {
     if (next && next !== tab) go(next);
   });
 
+  // Another device may have changed the data while this page was in the background: show it again on return.
+  // Only the tabs that show data, and never over something being typed.
+  const REFRESH_AFTER_MS = 15_000;
+  const REFRESHED: Tab[] = ["meals", "stock", "sheets", "shopping"];
+  let hiddenAt = 0;
+  const typing = () => [...main.querySelectorAll<HTMLInputElement>("input")].some((f) => (f.type === "checkbox" ? f.checked !== f.defaultChecked : f.value !== f.defaultValue));
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      hiddenAt = Date.now();
+      return;
+    }
+    if (hiddenAt && Date.now() - hiddenAt >= REFRESH_AFTER_MS && REFRESHED.includes(tab) && !typing()) render();
+    hiddenAt = 0;
+  });
+
   app.replaceChildren(topbar, scrim, drawer, main);
   setMenu(false);
   render();
