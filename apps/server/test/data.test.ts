@@ -942,6 +942,19 @@ describe("food sheets (stock@2)", () => {
     expect(t.db.prepare("SELECT COUNT(*) AS n FROM foods").get()).toEqual({ n: 0 });
   });
 
+  it("a stock@1 import is not blocked by a sheet in another unit, and a new lot drops a used-up line's old date", async () => {
+    const t = await people();
+    await imp(t, t.alice, doc2([{ name: "lait", quantity: 1, unit: "g", category: "drinks", kcal: 46, referenceQuantity: 100, expiresOn: "2026-12-01" }]));
+    const v1 = await imp(t, t.alice, { format: "diet-tracker/stock@1", items: [{ name: "lait", quantity: 1000, unit: "ml" }] }, "replace");
+    expect([v1.skipped, v1.items[0].unit, v1.items[0].category]).toEqual([[], "ml", undefined]);
+    const id = (await imp(t, t.alice, doc2([{ ...rice, expiresOn: "2026-12-01" }]))).items.find((i: Json) => i.name === "riz").id;
+    await send(t, t.alice, "PATCH", `/api/stock/${id}`, { quantity: 0 });
+    const fresh = await imp(t, t.alice, doc2([{ name: "riz", quantity: 6, unit: "g", expiresOn: "2027-01-05" }]));
+    expect(fresh.items.find((i: Json) => i.name === "riz").expiresOn).toBe("2027-01-05");
+    const undated = await imp(t, t.alice, doc2([{ name: "riz", quantity: 1, unit: "g" }]));
+    expect(undated.items.find((i: Json) => i.name === "riz").expiresOn).toBe("2027-01-05");
+  });
+
   it("serves the public schemas of both versions", async () => {
     const t = await people();
     for (const [url, fmt] of [["/format/stock.schema.json", "stock@1"], ["/format/stock2.schema.json", "stock@2"]] as const) {

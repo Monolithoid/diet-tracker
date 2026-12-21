@@ -431,7 +431,9 @@ export class UserData {
   /** Adds to an existing line; the conservation only changes when it is said, and the nearest best-before day wins. */
   private addToRow(row: Row, item: StockItem2, foodId: string | null = this.foodIdFor(String(row.name_key), String(row.unit))) {
     const fresh = item.fresh === undefined ? Number(row.fresh) : Number(item.fresh);
-    const days = [item.expiresOn, typeof row.expires_on === "string" ? row.expires_on : undefined].filter((d): d is string => d !== undefined);
+    // A used-up line (quantity 0) has nothing left that the old date could apply to.
+    const oldDay = Number(row.quantity) > 0 && typeof row.expires_on === "string" ? row.expires_on : undefined;
+    const days = [item.expiresOn, oldDay].filter((d): d is string => d !== undefined);
     const expires = days.length ? days.reduce((a, b) => (a <= b ? a : b)) : null;
     this.db
       .prepare("UPDATE stock_items SET quantity = ?, fresh = ?, expires_on = ?, food_id = COALESCE(?, food_id), updated_at = ? WHERE id = ? AND user_id = ?")
@@ -446,8 +448,10 @@ export class UserData {
   private resolveSheet(item: StockItem2, strict: boolean): { skip: string } | { food?: Row; write?: Omit<Food, "name" | "unit"> } {
     const known = this.foodRow(normName(item.name));
     const given = item.category !== undefined || item.kcal !== undefined || item.standardPortion !== undefined || item.slots !== undefined || item.purchaseLot !== undefined || item.liked !== undefined;
+    if (!given && !strict) return {}; // a stock@1 line has no sheet to give: kept as it is, linked only if the unit matches
     if (known && known.unit !== item.unit) return { skip: `fiche déjà enregistrée en ${unitLabel(String(known.unit))}, pas en ${unitLabel(item.unit)} (pas de conversion)` };
-    if (!known && !given && !strict) return {};
+    if (!known && Number((this.db.prepare("SELECT COUNT(*) AS n FROM foods WHERE user_id = ?").get(this.userId) as { n: number }).n) >= MAX_STOCK_ITEMS)
+      return { skip: `trop de fiches d'aliments (${MAX_STOCK_ITEMS} au plus)` };
     if (!known && (item.category === undefined || item.kcal === undefined || item.referenceQuantity === undefined))
       return { skip: "première apparition de cet aliment : la catégorie et les calories sont obligatoires (ex. `| légumes | 34 kcal/100 g`)" };
     if (known && !given) return { food: known };
@@ -496,8 +500,6 @@ export class UserData {
   private checkStockSize() {
     const n = this.db.prepare("SELECT COUNT(*) AS n FROM stock_items WHERE user_id = ?").get(this.userId) as { n: number };
     if (n.n > MAX_STOCK_ITEMS) throw new HttpError(409, "too_many_items");
-    const f = this.db.prepare("SELECT COUNT(*) AS n FROM foods WHERE user_id = ?").get(this.userId) as { n: number };
-    if (f.n > MAX_STOCK_ITEMS) throw new HttpError(409, "too_many_items");
   }
 
   /**
