@@ -151,7 +151,7 @@ describe("Markdown", () => {
   });
 
   it("refuses a missing title, with its line", () => {
-    expect(texts(parseImport("# Courses\n- 1 g x"))).toEqual(["ligne 1 : la première ligne doit être `# Repas` ou `# Stock`"]);
+    expect(texts(parseImport("# Courses\n- 1 g x"))).toEqual(["ligne 1 : la première ligne doit être `# Repas`, `# Stock`, `# Structures` ou `# Réglages`"]);
   });
 
   it("names the line of each unreadable line", () => {
@@ -261,7 +261,7 @@ describe("published documentation", () => {
 
   it("every JSON and Markdown block of the spec parses", () => {
     const blocks = [...FORMAT_SPEC_MD.matchAll(/```(json|markdown)\n([\s\S]*?)\n```/g)];
-    expect(blocks.length).toBe(5);
+    expect(blocks.length).toBe(9);
     for (const [, , body] of blocks) expect(parseImport(body!).ok).toBe(true);
   });
 

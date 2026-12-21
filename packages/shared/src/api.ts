@@ -2,6 +2,8 @@ import { z } from "zod";
 import { ingredientSchema, mealSchema, SLOTS, stockItemSchema, UNITS } from "./core";
 import { isDay, isPlanDay, isRangeValid } from "./planner";
 import { stockItem2Schema } from "./stock2";
+import type { Settings } from "./settings";
+import type { Structures } from "./structures";
 
 /** Exchanges between the web app and the server for accounts. Account fields only: never meals or stock. */
 export const roleSchema = z.enum(["admin", "user"]);
@@ -116,4 +118,13 @@ export interface BuyResponse {
   bought: number;
   /** Ticked lines that could not be added (another unit in stock, or a total past the limit). */
   skipped: { name: string; reason: string }[];
+}
+
+// ---- Settings and structures (health data of one person) ----
+
+/** A settings or structures document, checked again by the server. */
+export const docBodySchema = z.strictObject({ doc: z.unknown() });
+export interface SettingsResponse {
+  settings: Settings;
+  structures: Structures;
 }

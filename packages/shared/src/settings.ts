@@ -3,17 +3,19 @@ import { SLOTS, type Slot } from "./core";
 import { KCAL_PER_POINT } from "./points";
 
 /** Health data: points budgets belong to one person, never logged, never shown to the admin. */
-const budget = z.number().int().min(1).max(200);
+export const budgetSchema = z.number().int().min(1).max(200);
+/** Accepted gap around a meal's budget, in percent. */
+export const toleranceSchema = z.number().min(0).max(50);
+/** Foods the shopping split spreads one category over. */
+export const foodsPerSplitSchema = z.number().int().min(2).max(4);
 
-export const budgetsSchema = z.strictObject({ breakfast: budget, lunch: budget, dinner: budget });
+export const budgetsSchema = z.strictObject({ breakfast: budgetSchema, lunch: budgetSchema, dinner: budgetSchema });
 export type Budgets = z.infer<typeof budgetsSchema>;
 
 export const settingsSchema = z.strictObject({
   budgets: budgetsSchema,
-  /** Accepted gap around a meal's budget, in percent. */
-  tolerance: z.number().min(0).max(50),
-  /** Foods the shopping split spreads one category over. */
-  foodsPerSplit: z.number().int().min(2).max(4),
+  tolerance: toleranceSchema,
+  foodsPerSplit: foodsPerSplitSchema,
 });
 export type Settings = z.infer<typeof settingsSchema>;
 

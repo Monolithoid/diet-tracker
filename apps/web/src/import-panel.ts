@@ -1,15 +1,36 @@
-import { formatIssue, parseAll, toJson, toMarkdown, type ImportDoc, type ParseResult, type StockImportMode } from "@diet/shared";
-import { ApiError, importMeals, importStock } from "./api";
+import { CATEGORY_LABELS, formatIssue, parseAll, toJson, toMarkdown, type ImportDoc, type ParseResult, type StockImportMode } from "@diet/shared";
+import { ApiError, importMeals, importSettings, importStock, importStructures } from "./api";
 import { el } from "./dom";
 import { copy, errorText, qty, SLOT_FR } from "./shared-ui";
 
-const KIND_FR = { meals: "Repas", stock: "Stock" } as const;
+const KIND_FR = { meals: "Repas", stock: "Stock", structures: "Structures", settings: "Réglages" } as const;
+const STRUCTURE_FR = { breakfast: "Petit-déjeuner", meal: "Déjeuner et dîner" } as const;
+const BUDGET_FR = { breakfast: "Budget petit-déjeuner", lunch: "Budget déjeuner", dinner: "Budget dîner" } as const;
 const SOURCE_FR = { json: "JSON", markdown: "Markdown" } as const;
 
 function preview(doc: ImportDoc): HTMLElement {
   if (doc.kind === "stock") {
     const rows = doc.doc.items.map((i) => el("tr", {}, el("td", {}, i.name, i.fresh ? " (frais)" : null), el("td", {}, qty(i))));
     return el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "Article"), el("th", {}, "Quantité"))), el("tbody", {}, ...rows));
+  }
+  if (doc.kind === "structures") {
+    return el(
+      "div",
+      {},
+      ...(["breakfast", "meal"] as const).flatMap((k) => {
+        const rows = doc.doc.structures[k]?.map((e) => el("tr", {}, el("td", {}, CATEGORY_LABELS[e.category]), el("td", {}, `${e.min}-${e.max}`), el("td", {}, `${e.share} %`)));
+        return rows ? [el("h3", {}, STRUCTURE_FR[k]), el("table", {}, el("thead", {}, el("tr", {}, ...["Catégorie", "Aliments", "Part du budget"].map((h) => el("th", {}, h)))), el("tbody", {}, ...rows))] : [];
+      }),
+    );
+  }
+  if (doc.kind === "settings") {
+    const d = doc.doc;
+    const rows: [string, string][] = [
+      ...(["breakfast", "lunch", "dinner"] as const).flatMap((k): [string, string][] => (d.budgets?.[k] !== undefined ? [[BUDGET_FR[k], `${d.budgets[k]} points`]] : [])),
+      ...(d.tolerance !== undefined ? ([["Tolérance", `${d.tolerance} %`]] as [string, string][]) : []),
+      ...(d.foodsPerSplit !== undefined ? ([["Aliments par répartition", String(d.foodsPerSplit)]] as [string, string][]) : []),
+    ];
+    return el("table", {}, el("tbody", {}, ...rows.map(([k, v]) => el("tr", {}, el("td", {}, k), el("td", {}, v)))));
   }
   return el(
     "div",
@@ -64,6 +85,19 @@ function saveBox(value: ImportDoc): HTMLElement {
       confirm.replaceChildren(el("p", {}, "Cela efface tous tes repas actuels (et donc le plan de la semaine) et les remplace par ce document. Ton historique « fait » est gardé."), yes, no);
     };
     box.append(el("p", { class: "actions" }, add, replace), confirm, el("p", { class: "note" }, "« Ajouter » garde tes repas : un repas du même nom est laissé tel quel. « Remplacer » repart de ce document."));
+  } else if (value.kind === "structures" || value.kind === "settings") {
+    const apply = el("button", { type: "button" }, value.kind === "structures" ? "Appliquer ces structures" : "Appliquer ces réglages");
+    apply.onclick = async () => {
+      setBusy(true);
+      try {
+        if (value.kind === "structures") await importStructures(value.doc);
+        else await importSettings(value.doc);
+        done("Enregistré.", el("a", { href: "#settings" }, "Voir mes réglages"));
+      } catch (e) {
+        fail(e);
+      }
+    };
+    box.append(el("p", { class: "actions" }, apply), el("p", { class: "note" }, "Ce que le document donne remplace ce qui est enregistré ; ce qu'il ne donne pas reste comme avant."));
   } else {
     const run = async (mode: StockImportMode) => {
       setBusy(true); // a second click must not add everything twice
@@ -102,8 +136,9 @@ function renderResult(out: HTMLElement, r: ParseResult<ImportDoc>, label = "") {
     return;
   }
   const { kind, doc } = r.value;
-  const n = kind === "meals" ? r.value.doc.meals.length : r.value.doc.items.length;
-  out.append(el("p", { class: "status ok" }, `${label}${KIND_FR[kind]} reconnus (${SOURCE_FR[r.source]}) : ${n} ${kind === "meals" ? "repas" : "article(s)"}.`));
+  const count =
+    r.value.kind === "meals" ? `${r.value.doc.meals.length} repas` : r.value.kind === "stock" ? `${r.value.doc.items.length} article(s)` : r.value.kind === "structures" ? `${Object.keys(r.value.doc.structures).length} structure(s)` : "réglages à appliquer";
+  out.append(el("p", { class: "status ok" }, `${label}${KIND_FR[kind]} reconnus (${SOURCE_FR[r.source]}) : ${count}.`));
   if (r.extracted) out.append(el("p", { class: "note" }, "Le document a été extrait du texte collé (bloc de code)."));
   out.append(preview(r.value), saveBox(r.value));
   const json = el("button", { type: "button", class: "ghost" }, "Copier en JSON");
@@ -114,7 +149,7 @@ function renderResult(out: HTMLElement, r: ParseResult<ImportDoc>, label = "") {
 }
 
 export function mountImportPanel(root: HTMLElement) {
-  const input = el("textarea", { rows: 12, spellcheck: false, placeholder: "Colle ici des repas ou un stock, en JSON ou en Markdown…", ariaLabel: "Texte à importer" });
+  const input = el("textarea", { rows: 12, spellcheck: false, placeholder: "Colle ici des repas, un stock, des structures ou des réglages, en JSON ou en Markdown…", ariaLabel: "Texte à importer" });
   const out = el("div", { class: "result", ariaLive: "polite" });
   let timer: number | undefined;
   const run = () => {
@@ -132,7 +167,7 @@ export function mountImportPanel(root: HTMLElement) {
     el(
       "p",
       {},
-      "Colle le texte préparé par ton assistant IA : repas ou stock, JSON ou Markdown, le site reconnaît tout seul. ",
+      "Colle le texte préparé par ton assistant IA : repas, stock, structures ou réglages, JSON ou Markdown, le site reconnaît tout seul. ",
       el("a", { href: "/format" }, "Voir le format et le texte à donner à l'IA"),
       ".",
     ),

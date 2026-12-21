@@ -20,7 +20,7 @@ The server publishes, without sign-in and without any user data:
 
 - `/format`: readable page with a ready-to-copy prompt for an AI assistant;
 - `/format.md`: the specification as plain text;
-- `/format/meals.schema.json`, `/format/stock.schema.json` (`stock@1`), `/format/stock2.schema.json` (`stock@2`: food sheets with category, calories, portions and best-before date): JSON Schemas.
+- `/format/meals.schema.json`, `/format/stock.schema.json` (`stock@1`), `/format/stock2.schema.json` (`stock@2`: food sheets with category, calories, portions and best-before date): JSON Schemas. `/format/structures.schema.json`, `/format/settings.schema.json`: meal structures and settings (points budgets).
 
 The examples in the specification are parsed by the tests, so they cannot go stale.
 

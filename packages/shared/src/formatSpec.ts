@@ -1,6 +1,9 @@
 import { MEALS_FORMAT, STOCK_FORMAT, type MealsDoc, type StockDoc } from "./core";
 import { CATEGORIES, CATEGORY_LABELS } from "./points";
 import { STOCK2_FORMAT, type StockDoc2 } from "./stock2";
+import { DEFAULT_STRUCTURES } from "./structures";
+import { SETTINGS_FORMAT, STRUCTURES_FORMAT, type SettingsDoc, type StructuresDoc } from "./settingsFormat";
+import { DEFAULT_SETTINGS } from "./settings";
 import { toJson, toMarkdown } from "./format";
 
 /** Invented examples (never a real person's meals or pantry). The tests parse them, so they cannot go stale. */
@@ -57,14 +60,19 @@ export const exampleStock2: StockDoc2 = {
   ],
 };
 
+export const exampleStructures: StructuresDoc = { format: STRUCTURES_FORMAT, structures: DEFAULT_STRUCTURES };
+export const exampleSettings: SettingsDoc = { format: SETTINGS_FORMAT, budgets: DEFAULT_SETTINGS.budgets, tolerance: DEFAULT_SETTINGS.tolerance, foodsPerSplit: DEFAULT_SETTINGS.foodsPerSplit };
+
 export const exampleMealsMarkdown = toMarkdown(exampleMeals);
 export const exampleStockMarkdown = toMarkdown(exampleStock);
 export const exampleStock2Markdown = toMarkdown(exampleStock2);
+export const exampleStructuresMarkdown = toMarkdown(exampleStructures);
+export const exampleSettingsMarkdown = toMarkdown(exampleSettings);
 
 /** The text an AI is asked to read: it explains both formats, with the examples above. */
 export const FORMAT_SPEC_MD = `# Format d'import — diet-tracker
 
-Ce document décrit comment écrire **des repas** et **un stock** (avec la fiche de chaque aliment) pour les coller dans le site.
+Ce document décrit comment écrire **des repas** et **un stock** (avec la fiche de chaque aliment), et facultativement **des structures de repas** et **des réglages** pour les coller dans le site.
 Il y a deux écritures équivalentes : **JSON** (référence) et **Markdown**. Le site reconnaît
 tout seul laquelle est utilisée, et si le texte décrit des repas ou du stock.
 
@@ -138,10 +146,44 @@ mais ne servent pas encore à composer des repas.
 ${toJson(exampleStock)}
 \`\`\`
 
+## Structures de repas (facultatif)
+
+Ce que contient un repas : pour chaque catégorie, le nombre d'aliments (minimum et maximum) et sa **part du budget** en %
+(la somme des parts d'une structure fait **100**, sinon le document est refusé). Deux structures : \`breakfast\` (petit-déjeuner)
+et \`meal\` (déjeuner et dîner, qui ont la même structure mais pas le même budget). Catégories : ${CATEGORIES.map((c) => `\`${c}\` (${CATEGORY_LABELS[c]})`).join(", ")}.
+Une structure donnée remplace celle du site ; une structure absente ne change pas. Format \`${STRUCTURES_FORMAT}\`.
+
+\`\`\`json
+${toJson(exampleStructures)}
+\`\`\`
+
+En Markdown : \`# Structures\`, un titre \`## Petit-déjeuner\` ou \`## Déjeuner et dîner\`, puis \`- catégorie | min-max | part %\`.
+
+\`\`\`markdown
+${exampleStructuresMarkdown.trimEnd()}
+\`\`\`
+
+## Réglages (facultatif)
+
+Un budget de **points** par repas (1 point = 50 kcal), une tolérance en % autour du budget (0 à 50) et le nombre d'aliments (2, 3 ou 4) sur lesquels les courses répartissent une catégorie.
+Le budget journalier est la somme des trois budgets : il n'est jamais saisi. Un champ donné remplace la valeur enregistrée ; un champ absent ne la change pas.
+Format \`${SETTINGS_FORMAT}\` (\`budgets\` : \`breakfast\`, \`lunch\`, \`dinner\`, chacun facultatif).
+
+\`\`\`json
+${toJson(exampleSettings)}
+\`\`\`
+
+\`\`\`markdown
+${exampleSettingsMarkdown.trimEnd()}
+\`\`\`
+
+Plusieurs documents (\`# Stock\`, \`# Structures\`, \`# Réglages\`…) peuvent être collés ensemble, chacun dans son bloc de code.
+
 ## Schémas JSON
 
 - Repas : \`/format/meals.schema.json\`
 - Stock : \`/format/stock2.schema.json\` (\`stock@2\`) et \`/format/stock.schema.json\` (\`stock@1\`)
+- Structures : \`/format/structures.schema.json\` ; réglages : \`/format/settings.schema.json\`
 
 ## Avertissement
 

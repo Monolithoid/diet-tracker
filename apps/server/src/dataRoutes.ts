@@ -18,6 +18,9 @@ import {
   patchStockBodySchema,
   validateMealsDoc,
   validateStockDoc,
+  validateSettingsDoc,
+  validateStructuresDoc,
+  docBodySchema,
   type FormatIssue,
 } from "@diet/shared";
 import type { FastifyInstance, FastifyRequest } from "fastify";
@@ -123,6 +126,19 @@ export function registerDataRoutes(app: FastifyInstance, db: DB, now: () => numb
   app.post("/api/shopping/buy", async (req) => {
     parse(buyBodySchema, req.body ?? {});
     return data(req).buyChecked();
+  });
+
+  /** Budgets and meal structures: health data of one person, only ever read back to them. */
+  app.get("/api/settings", async (req) => data(req).getSettings());
+  app.post("/api/settings/import", async (req) => {
+    const doc = validateSettingsDoc(parse(docBodySchema, req.body).doc);
+    if (!doc.ok) documentIssues(doc.issues);
+    return data(req).applySettings(doc.value);
+  });
+  app.post("/api/structures/import", async (req) => {
+    const doc = validateStructuresDoc(parse(docBodySchema, req.body).doc);
+    if (!doc.ok) documentIssues(doc.issues);
+    return data(req).applyStructures(doc.value);
   });
 
   app.get("/api/stock", async (req) => ({ items: data(req).listStock() }));
