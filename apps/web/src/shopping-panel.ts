@@ -24,6 +24,7 @@ export function mountShoppingPanel(root: HTMLElement) {
 
   const message = el("div", { role: "status" });
   const pending = new Set<Promise<unknown>>(); // ticks still on their way
+  let buying = false; // a tick that lands during a purchase must not re-enable the button
   const rangeBox = el("div", { class: "range-box" });
   const listBox = el("div");
 
@@ -115,15 +116,17 @@ export function mountShoppingPanel(root: HTMLElement) {
       box.onchange = async () => {
         const sent = checkShopping(p.name, p.unit, box.checked);
         pending.add(sent);
+        box.disabled = true; // one request at a time per box
         try {
           await sent;
           p.checked = box.checked;
-          buy.disabled = !anyChecked();
+          buy.disabled = buying || !anyChecked();
         } catch (e) {
           box.checked = !box.checked;
           fail(e);
         } finally {
           pending.delete(sent);
+          box.disabled = false;
         }
       };
       return el("li", {}, el("label", {}, box, el("span", {}, `${qty(p)} ${p.name} `, el("small", { class: "note" }, pts(p.points)))));
@@ -153,6 +156,7 @@ export function mountShoppingPanel(root: HTMLElement) {
     buy.disabled = !anyChecked();
     buy.onclick = async () => {
       buy.disabled = true;
+      buying = true;
       await Promise.allSettled([...pending]); // a tick just made must be saved before buying
       try {
         const r = await buyChecked(nowPoint());
@@ -160,6 +164,7 @@ export function mountShoppingPanel(root: HTMLElement) {
       } catch (e) {
         fail(e);
       }
+      buying = false;
       await load();
     };
     const buyable = categories.some((c) => c.proposed.length > 0);
