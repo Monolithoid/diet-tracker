@@ -79,9 +79,12 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
     const swap = iconButton("next", `Remplacer ${i.name}`, { cls: "ghost" });
     const options = el("span", { class: "swap" });
     swap.onclick = async () => {
+      // What the click was about: the answer is only used if the list is still the same one (slot, "done", other proposal).
+      const [at, forSlot] = [seq, slot];
       swap.disabled = true;
       try {
-        const { options: names } = await replacementOptions(slot, nowDay(), p, i.name);
+        const { options: names } = await replacementOptions(forSlot, nowDay(), p, i.name);
+        if (at !== seq || !proposals.includes(p)) return;
         if (!names.length) {
           options.replaceChildren(el("small", { class: "note" }, "Aucun autre aliment ne convient."));
           return;
@@ -91,9 +94,11 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
         go.onclick = async () => {
           go.disabled = true;
           try {
-            const r = await replaceIngredient(slot, nowDay(), p, i.name, select.value);
+            const r = await replaceIngredient(forSlot, nowDay(), p, i.name, select.value);
+            const where = proposals.indexOf(p);
+            if (at !== seq || where < 0) return;
             if (r.proposal) {
-              proposals[index] = r.proposal;
+              proposals[where] = r.proposal;
               render();
             } else options.replaceChildren(el("small", { class: "note" }, "Ce remplacement ne tient pas dans le budget."));
           } catch (e) {

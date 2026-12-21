@@ -390,7 +390,10 @@ export class UserData {
         return cur.length === mine.length && cur.every((c, k) => c.name_key === normName(mine[k]!.name) && Number(c.quantity) === mine[k]!.quantity);
       });
       if (same) {
-        this.db.prepare("UPDATE meals SET liked = 1 WHERE id = ? AND user_id = ?").run(String(same.id), this.userId);
+        // The same meal liked for another moment is proposed for that moment too.
+        this.db
+          .prepare("UPDATE meals SET liked = 1, breakfast = MAX(breakfast, ?), lunch = MAX(lunch, ?), dinner = MAX(dinner, ?) WHERE id = ? AND user_id = ?")
+          .run(flags[0], flags[1], flags[2], String(same.id), this.userId);
         return;
       }
       let unique = name;

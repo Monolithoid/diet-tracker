@@ -1170,6 +1170,8 @@ describe("generated meals", () => {
     expect(meals[0]).toMatchObject({ name: p.name, liked: true, origin: "liked", slots: ["lunch", "dinner"] });
     expect(meals[0]!.ingredients.map((i: Json) => [i.name, i.quantity])).toEqual(p.items.map((i: Json) => [i.name, i.quantity]));
     expect(await like()).toHaveLength(1); // the same meal twice is the same recipe
+    const other = await send(t, t.alice, "POST", "/api/proposals/like", { slot: "breakfast", day: "2026-12-21", name: p.name, items: asItems(p) });
+    expect(((other.json() as Json).meals as Json[])[0]!.slots).toEqual(["breakfast", "lunch", "dinner"]); // liked for another moment: proposed there too
     const frozen = t.db.prepare("SELECT name, points, category FROM meal_ingredients ORDER BY position").all() as Json[];
     expect(frozen.map((x) => [x.name, x.points, x.category])).toEqual(p.items.map((i: Json) => [i.name, i.points, i.category]));
 
