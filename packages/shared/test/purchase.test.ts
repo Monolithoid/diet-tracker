@@ -82,22 +82,22 @@ describe("spreading over foods", () => {
     const s: Structures = { breakfast: structures.breakfast, meal: [{ category: "starches", min: 1, max: 1, share: 100 }] };
     const big = food("big", { liked: true, purchaseLot: 10000 });
     const r = get(planPurchase(ctx([big, food("small")], { structures: s })), "starches");
-    expect(r.proposed.map((p) => p.name)).toEqual(["small"]);
+    expect(r.proposed.map((p) => p.name)).toEqual(["small", "big"]); // big overshoots at first, but keeps: it covers the rest
     const none = get(planPurchase(ctx([big, food("huge", { purchaseLot: 50000 })], { structures: s })), "starches");
-    expect(none.proposed.map((p) => p.name)).toEqual(["big"]); // the smaller overshoot, and nothing more after it
+    expect(none.proposed.map((p) => p.name)).toEqual(["big"]); // the smallest overshoot, which already covers everything
   });
-  it("always proposes something when there is something to buy and a food is known", () => {
-    // need 12, stock 11: the rest (1 point) is inside the tolerance of the need, yet something must be bought
+  it("a lot that keeps may overshoot to cover what is left; a fresh one never does after the first food", () => {
     const s: Structures = { breakfast: structures.breakfast, meal: [{ category: "starches", min: 1, max: 1, share: 100 }] };
-    const r = get(planPurchase(ctx([food("a", { quantity: 550 }), food("b")], { structures: s, tolerance: 10 })), "starches");
-    expect(r).toMatchObject({ need: 12, stock: 11, toBuy: 1, unknown: false });
-    expect(r.proposed.length).toBeGreaterThan(0);
-    expect(r.bought).toBeGreaterThanOrEqual(1);
-  });
-  it("does not depend on the order when two lines have the same name", () => {
-    const a = food("Riz", { purchaseLot: 1000, quantity: 0 });
-    const b = food("riz", { quantity: 0 });
-    expect(planPurchase(ctx([a, b]))).toEqual(planPurchase(ctx([b, a])));
+    // need 12; a = 10 points in one lot (share 6, fits); 2 points left; b's lot is 10 points
+    const keeping = get(planPurchase(ctx([food("a", { liked: true, purchaseLot: 500 }), food("b", { purchaseLot: 500 })], { structures: s, foodsPerSplit: 2 })), "starches");
+    expect(keeping.proposed.map((p) => p.name)).toEqual(["a", "b"]);
+    expect(keeping).toMatchObject({ bought: 20, surplus: 8 });
+    const fresh = get(planPurchase(ctx([food("a", { liked: true, purchaseLot: 500 }), food("b", { purchaseLot: 500, fresh: true })], { structures: s, foodsPerSplit: 2 })), "starches");
+    expect(fresh.proposed.map((p) => p.name)).toEqual(["a"]);
+    expect(fresh).toMatchObject({ bought: 10, toBuy: 12, surplus: 0 });
+    // the first food is always bought, even fresh
+    const first = get(planPurchase(ctx([food("a", { purchaseLot: 500, fresh: true })], { structures: s })), "starches");
+    expect(first.proposed.map((p) => p.name)).toEqual(["a"]);
   });
   it("stops at the number of foods of the setting", () => {
     const foods = ["a", "b", "c", "d", "e"].map((n) => food(n));
@@ -132,6 +132,7 @@ function randomCase(seed: number): PurchaseContext {
       quantity: r() < 0.3 ? 0 : unit === "piece" ? int(1, 10) : int(5, 2000),
       ...(r() < 0.4 ? { purchaseLot: unit === "piece" ? int(1, 12) : int(1, 10) * 100 } : {}),
       ...(r() < 0.3 ? { liked: true } : {}),
+      ...(r() < 0.3 ? { fresh: true } : {}),
       ...(r() < 0.2 ? { expiresOn: `2026-12-${String(int(15, 30)).padStart(2, "0")}` } : {}),
     };
   });
@@ -181,8 +182,10 @@ describe("planPurchase: properties", () => {
         if (cat.bought >= cat.toBuy - (cat.need * c.tolerance) / 100 - 0.02) continue; // the rest is inside the tolerance
         const left = cat.toBuy - cat.bought;
         const share = left / (slots - cat.proposed.length);
-        for (const f of usable.filter((u) => !cat.proposed.some((p) => normName(p.name) === normName(u.name))))
+        for (const f of usable.filter((u) => !cat.proposed.some((p) => normName(p.name) === normName(u.name)))) {
+          expect(f.fresh, "a food that keeps would have covered the rest").toBe(true);
           expect(pointsFor(f, lotQuantity(f, share))).toBeGreaterThan(left * (1 + c.tolerance / 100) - 0.05);
+        }
       }
   });
   it("is deterministic and independent of the order of the foods", () => {

@@ -20,6 +20,8 @@ export interface PurchaseFood {
   /** Buy by multiples of this, in `unit`. Without one: whole grams, millilitres or pieces. */
   purchaseLot?: number;
   liked?: boolean;
+  /** Fresh: a surplus would be wasted. Otherwise it keeps (frozen, tinned, dry) and the surplus of a lot goes to the stock. */
+  fresh?: boolean;
   /** In stock, in `unit` (0: used up, still a known food). */
   quantity: number;
   /** Past this day (`YYYY-MM-DD`) the stock of this food does not count. */
@@ -133,8 +135,10 @@ function spread(ctx: PurchaseContext, category: Category, toBuy: number): { prop
     });
     // First food in order whose lot does not overshoot what is left by more than the tolerance; else the smallest overshoot.
     const ok = options.find((o) => o.points <= left * (1 + ctx.tolerance / 100) + EPS);
-    // Nothing fits: the smallest overshoot, but only to buy a first food; later, what is left is not worth a lot that big.
-    const pick = ok ?? (proposed.length === 0 ? options.reduce((best, o) => (o.points < best.points - EPS ? o : best)) : undefined);
+    // Nothing fits: the smallest overshoot. A first food is always bought; after that only foods that keep may overshoot
+    // (the surplus goes to the stock), a fresh food whose lot is too big is left out: the surplus would be wasted.
+    const fallback = options.filter((o) => proposed.length === 0 || !o.f.fresh);
+    const pick = ok ?? (fallback.length ? fallback.reduce((best, o) => (o.points < best.points - EPS ? o : best)) : undefined);
     if (!pick || pick.quantity <= 0) break;
     used.add(normName(pick.f.name));
     proposed.push({ name: pick.f.name, unit: pick.f.unit, quantity: pick.quantity, points: round2(pick.points) });
