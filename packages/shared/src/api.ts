@@ -1,8 +1,10 @@
 import { z } from "zod";
-import { ingredientSchema, mealSchema, SLOTS, stockItemSchema, UNITS } from "./core";
+import { ingredientSchema, mealSchema, SLOTS, stockItemSchema, UNITS, type Slot, type Unit } from "./core";
 import { isDay, isPlanDay, isRangeValid } from "./planner";
 import { stockItem2Schema } from "./stock2";
 import type { Settings } from "./settings";
+import type { Category } from "./points";
+import { quantitySchema } from "./core";
 import type { Structures } from "./structures";
 
 /** Exchanges between the web app and the server for accounts. Account fields only: never meals or stock. */
@@ -56,7 +58,9 @@ export const deleteMeSchema = z.strictObject({ confirm: z.string() });
 
 // ---- Meals and stock (a person's own data) ----
 
-export const storedMealSchema = mealSchema.extend({ id: z.string(), liked: z.boolean() });
+/** `legacy`: a recipe from before generated meals (history only, never proposed). `liked`: a generated meal the person liked, quantities and points frozen. */
+export const mealOriginSchema = z.enum(["legacy", "liked"]);
+export const storedMealSchema = mealSchema.extend({ id: z.string(), liked: z.boolean(), origin: mealOriginSchema });
 export type StoredMeal = z.infer<typeof storedMealSchema>;
 
 /** A stock line with the sheet of its food when there is one. */
@@ -130,3 +134,40 @@ export interface SettingsResponse {
   settings: Settings;
   structures: Structures;
 }
+
+// ---- Generated meals (proposals of the moment) ----
+
+export interface ProposalItem {
+  name: string;
+  category: Category;
+  unit: Unit;
+  quantity: number;
+  points: number;
+}
+/** `liked`: a recipe the person liked, feasible now, shown first. `generated`: composed from the stock and the budget. */
+export interface Proposal {
+  kind: "liked" | "generated";
+  mealId?: string;
+  name: string;
+  items: ProposalItem[];
+  points: number;
+  /** Foods of the meal that are fresh or close to their date: eaten first. */
+  urgent: string[];
+}
+export interface ProposalsResponse {
+  slot: Slot;
+  day: string;
+  /** The budget of this meal, in points, and the range the tolerance allows. */
+  budget: { target: number; min: number; max: number };
+  proposals: Proposal[];
+  /** Why there is nothing balanced to propose (the recipes the person liked may still be listed above). */
+  empty?: { reason: "no_sheets" | "no_food" | "no_balanced"; categories?: Category[] };
+}
+
+export const proposalQuerySchema = z.strictObject({ slot: z.enum(SLOTS), day: daySchema });
+const composedItemSchema = z.strictObject({ name: z.string().trim().min(1).max(80), quantity: quantitySchema, unit: z.enum(UNITS) });
+/** A generated meal as shown: the server checks it against the stock and recomputes the points. */
+export const composedBodySchema = z.strictObject({ slot: z.enum(SLOTS), day: daySchema, items: z.array(composedItemSchema).min(1).max(20) });
+export const composedNamedBodySchema = composedBodySchema.extend({ name: z.string().trim().min(1).max(100).regex(/^[^\p{Cc}]+$/u) });
+/** Without `by`: the foods that could replace `ingredient`. With `by`: the meal with that replacement. */
+export const replaceBodySchema = composedBodySchema.extend({ ingredient: z.string().trim().min(1).max(80), by: z.string().trim().min(1).max(80).optional() });
