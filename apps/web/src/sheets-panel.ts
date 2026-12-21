@@ -64,7 +64,7 @@ export function mountSheetsPanel(root: HTMLElement) {
     });
 
     parts.push(
-      el("p", {}, `${missing.length} article(s) sans fiche : le site ne les utilise pas encore pour composer des repas.`),
+      el("p", {}, `${missing.length} article(s) sans fiche : le site ne les utilise ni pour composer des repas ni pour les courses.`),
       table,
       el("h2", {}, "1. Demande les fiches à ton IA"),
       el("p", { class: "note" }, "Ce texte contient tes aliments et le format de réponse attendu. Colle-le dans ton assistant IA (celui que tu utilises déjà : il reste chez toi)."),

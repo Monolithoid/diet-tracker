@@ -5,12 +5,9 @@ import {
   shoppingCheckBodySchema,
   doneBodySchema,
   formatIssue,
-  importMealsBodySchema,
   likeBodySchema,
-  updateMealBodySchema,
   importStockBodySchema,
   patchStockBodySchema,
-  validateMealsDoc,
   validateStockDoc,
   validateSettingsDoc,
   validateStructuresDoc,
@@ -46,21 +43,6 @@ export function registerDataRoutes(app: FastifyInstance, db: DB, now: () => numb
   const data = (req: FastifyRequest) => new UserData(db, me(req).id, now);
 
   app.get("/api/meals", async (req) => ({ meals: data(req).listMeals() }));
-
-  app.post("/api/meals/import", { bodyLimit: IMPORT_LIMIT }, async (req) => {
-    const body = parse(importMealsBodySchema, req.body);
-    const doc = validateMealsDoc(body.doc);
-    if (!doc.ok) documentIssues(doc.issues);
-    return data(req).importMeals(doc.value, body.mode);
-  });
-
-  /** Edit one meal: the body is a meals document with exactly one meal. */
-  app.put<{ Params: { id: string } }>("/api/meals/:id", async (req) => {
-    const doc = validateMealsDoc(parse(updateMealBodySchema, req.body).doc);
-    if (!doc.ok) documentIssues(doc.issues);
-    if (doc.value.meals.length !== 1) throw new HttpError(400, "invalid_request");
-    return { meals: data(req).updateMeal(req.params.id, doc.value.meals[0]!) };
-  });
 
   app.put<{ Params: { id: string } }>("/api/meals/:id/like", async (req) => ({ meals: data(req).setLiked(req.params.id, parse(likeBodySchema, req.body).liked) }));
 

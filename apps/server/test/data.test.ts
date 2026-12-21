@@ -1,8 +1,9 @@
+import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { exampleMeals, exampleStock, exampleStock2, type AnyStockDoc, type MealsDoc, type StockDoc } from "@diet/shared";
-import { MAX_MEALS, UserData } from "../src/userData";
+import { normName, exampleStock, exampleStock2, type AnyStockDoc, type MealsDoc, type StockDoc } from "@diet/shared";
+import { MAX_MEALS } from "../src/userData";
 import { ADMIN, PUBLIC_URL, clock, makeApp, resetClock, signIn } from "./helpers";
 
 beforeEach(resetClock);
@@ -21,6 +22,15 @@ async function people() {
   return { ...ctx, alice, bob, admin };
 }
 
+/** Three invented meals, as the old import used to create them. */
+const exampleMeals: MealsDoc = {
+  format: "diet-tracker/meals@1",
+  meals: [
+    { name: "Riz sauté aux légumes", slots: ["lunch", "dinner"], ingredients: [{ name: "riz", quantity: 80, unit: "g" }, { name: "œuf", quantity: 2, unit: "piece" }, { name: "carotte", quantity: 1, unit: "piece" }, { name: "huile d'olive", quantity: 10, unit: "ml" }] },
+    { name: "Flocons d'avoine au lait", slots: ["breakfast"], ingredients: [{ name: "flocons d'avoine", quantity: 50, unit: "g" }, { name: "lait", quantity: 200, unit: "ml" }] },
+    { name: "Omelette et salade", slots: ["lunch", "dinner"], ingredients: [{ name: "œuf", quantity: 3, unit: "piece" }, { name: "salade verte", quantity: 80, unit: "g" }] },
+  ],
+};
 const meals = (names: string[], slots: ("breakfast" | "lunch" | "dinner")[] = ["lunch"]): MealsDoc => ({
   format: "diet-tracker/meals@1",
   meals: names.map((name) => ({ name, slots, ingredients: [{ name: "riz", quantity: 80, unit: "g" }] })),
@@ -31,11 +41,27 @@ const stock = (items: [string, number, "g" | "ml" | "piece"][]): StockDoc => ({
 });
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
+/**
+ * Old recipes (origin `legacy`) are only history now and there is no way left to import them: the tests put them
+ * straight into the database. Returns the person's meals, like the old import did.
+ */
+async function seed(ctx: Ctx, cookie: string, doc: MealsDoc, extra: { liked?: boolean } = {}): Promise<Json> {
+  const me = ((await send(ctx, cookie, "GET", "/api/me")).json() as Json).id as string;
+  const insertMeal = ctx.db.prepare("INSERT INTO meals (id, user_id, name, name_key, breakfast, lunch, dinner, liked, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0)");
+  const insertIng = ctx.db.prepare("INSERT INTO meal_ingredients (user_id, meal_id, position, name, name_key, quantity, unit) VALUES (?, ?, ?, ?, ?, ?, ?)");
+  for (const m of doc.meals) {
+    const id = randomUUID();
+    insertMeal.run(id, me, m.name, normName(m.name), +m.slots.includes("breakfast"), +m.slots.includes("lunch"), +m.slots.includes("dinner"), +!!extra.liked);
+    m.ingredients.forEach((i, k) => insertIng.run(me, id, k, i.name, normName(i.name), i.quantity, i.unit));
+  }
+  return (await send(ctx, cookie, "GET", "/api/meals")).json() as Json;
+}
+
 describe("who can reach the data", () => {
   it("every data route needs a session", async () => {
     const { app } = await makeApp();
     const routes: [string, string][] = [
-      ["GET", "/api/meals"], ["POST", "/api/meals/import"], ["DELETE", "/api/meals/x"],
+      ["GET", "/api/meals"], ["DELETE", "/api/meals/x"],
       ["GET", "/api/stock"], ["POST", "/api/stock/import"], ["POST", "/api/stock"], ["PATCH", "/api/stock/x"], ["DELETE", "/api/stock/x"],
     ];
     for (const [method, url] of routes) expect((await app.inject({ method, url } as never)).statusCode, `${method} ${url}`).toBe(401);
@@ -44,7 +70,7 @@ describe("who can reach the data", () => {
   it("A's data is invisible to B, and B cannot change or delete it", async () => {
     const ctx = await people();
     const { alice, bob } = ctx;
-    const a = (await send(ctx, alice, "POST", "/api/meals/import", { doc: exampleMeals, mode: "add" })).json() as Json;
+    const a = await seed(ctx, alice, exampleMeals);
     await send(ctx, alice, "POST", "/api/stock/import", { doc: exampleStock, mode: "replace" });
     const aStock = ((await send(ctx, alice, "GET", "/api/stock")).json() as Json).items as Json[];
 
@@ -64,8 +90,8 @@ describe("who can reach the data", () => {
 
   it("the same names in two accounts are two separate sets", async () => {
     const ctx = await people();
-    await send(ctx, ctx.alice, "POST", "/api/meals/import", { doc: meals(["Riz"]), mode: "add" });
-    await send(ctx, ctx.bob, "POST", "/api/meals/import", { doc: meals(["Riz"], ["dinner"]), mode: "add" });
+    await seed(ctx, ctx.alice, meals(["Riz"]));
+    await seed(ctx, ctx.bob, meals(["Riz"], ["dinner"]));
     await send(ctx, ctx.bob, "POST", "/api/stock/import", { doc: stock([["riz", 5, "g"]]), mode: "replace" });
     const a = ((await send(ctx, ctx.alice, "GET", "/api/meals")).json() as Json).meals as Json[];
     const b = ((await send(ctx, ctx.bob, "GET", "/api/meals")).json() as Json).meals as Json[];
@@ -76,7 +102,7 @@ describe("who can reach the data", () => {
 
   it("an administrator has no way to read someone's meals or stock", async () => {
     const ctx = await people();
-    await send(ctx, ctx.alice, "POST", "/api/meals/import", { doc: exampleMeals, mode: "add" });
+    await seed(ctx, ctx.alice, exampleMeals);
     await send(ctx, ctx.alice, "POST", "/api/stock/import", { doc: exampleStock, mode: "replace" });
     expect(((await send(ctx, ctx.admin, "GET", "/api/meals")).json() as Json).meals).toEqual([]); // the admin's own
     const users = (await send(ctx, ctx.admin, "GET", "/api/admin/users")).json() as Json;
@@ -87,7 +113,7 @@ describe("who can reach the data", () => {
   it("deleting an account deletes its meals and stock, and nobody else's", async () => {
     const ctx = await people();
     for (const c of [ctx.alice, ctx.bob]) {
-      await send(ctx, c, "POST", "/api/meals/import", { doc: exampleMeals, mode: "add" });
+      await seed(ctx, c, exampleMeals);
       await send(ctx, c, "POST", "/api/stock/import", { doc: exampleStock, mode: "replace" });
     }
     const count = (t: string) => (ctx.db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get() as { n: number }).n;
@@ -108,75 +134,28 @@ describe("who can reach the data", () => {
 });
 
 describe("meals", () => {
-  it("'add' keeps the meals already there: the same name is left as it is and reported", async () => {
+  it("there is no way left to import meals", async () => {
     const ctx = await people();
-    const imp = async (doc: MealsDoc, mode: string) => (await send(ctx, ctx.alice, "POST", "/api/meals/import", { doc, mode })).json() as Json;
-    const first = await imp(exampleMeals, "add");
-    expect([first.created, first.removed, first.skipped]).toEqual([3, 0, []]);
-    expect(first.meals.map((m: Json) => m.name)).toEqual(["Flocons d'avoine au lait", "Omelette et salade", "Riz sauté aux légumes"]);
-    const id = first.meals.find((m: Json) => m.name === "Omelette et salade").id;
-
-    const again = meals(["omelette ET salade", "Soupe"], ["dinner"]);
-    again.meals[0]!.ingredients = [{ name: "sel", quantity: 1, unit: "g" }];
-    const second = await imp(again, "add");
-    expect([second.created, second.removed]).toEqual([1, 0]);
-    expect(second.skipped).toEqual([{ name: "omelette ET salade", reason: "un repas porte déjà ce nom : laissé tel quel" }]);
-    expect(second.meals).toHaveLength(4);
-    const omelette = second.meals.find((m: Json) => m.id === id);
-    expect(omelette.name).toBe("Omelette et salade"); // untouched: same id, name, ingredients
-    expect(omelette.ingredients.map((i: Json) => i.name)).toEqual(["œuf", "salade verte"]);
-  });
-
-  it("'replace' erases every old meal first, keeps the journal, and is all or nothing", async () => {
-    const ctx = await people();
-    await send(ctx, ctx.alice, "POST", "/api/meals/import", { doc: exampleMeals, mode: "add" });
-    const old = ((await send(ctx, ctx.alice, "GET", "/api/meals")).json() as Json).meals as Json[];
-    await send(ctx, ctx.alice, "POST", `/api/meals/${old[0]!.id}/done`, { slot: "breakfast", day: "2026-12-16" });
-    const r = (await send(ctx, ctx.alice, "POST", "/api/meals/import", { doc: meals(["Soupe", "omelette et salade"], ["dinner"]), mode: "replace" })).json() as Json;
-    expect([r.created, r.removed, r.skipped]).toEqual([2, 3, []]);
-    expect(r.meals.map((m: Json) => m.name).sort()).toEqual(["Soupe", "omelette et salade"]);
-    expect(r.meals.some((m: Json) => old.some((o) => o.id === m.id))).toBe(false); // new meals, new ids
-    expect((ctx.db.prepare("SELECT COUNT(*) AS n FROM meal_ingredients").get() as { n: number }).n).toBe(2); // no orphan ingredient
-    expect((ctx.db.prepare("SELECT COUNT(*) AS n FROM meal_log").get() as { n: number }).n).toBe(1); // history kept
-    // An invalid document erases nothing.
-    const bad = await send(ctx, ctx.alice, "POST", "/api/meals/import", { doc: { format: "diet-tracker/meals@1", meals: [] }, mode: "replace" });
-    expect(bad.statusCode).toBe(400);
-    expect(((await send(ctx, ctx.alice, "GET", "/api/meals")).json() as Json).meals).toHaveLength(2);
-  });
-
-  it("replacing meals never touches another account", async () => {
-    const ctx = await people();
-    await send(ctx, ctx.alice, "POST", "/api/meals/import", { doc: exampleMeals, mode: "add" });
-    await send(ctx, ctx.bob, "POST", "/api/meals/import", { doc: meals(["Soupe"]), mode: "replace" });
-    expect(((await send(ctx, ctx.alice, "GET", "/api/meals")).json() as Json).meals).toHaveLength(3);
-  });
-
-  it("refuses a meals import without a valid mode", async () => {
-    const ctx = await people();
-    for (const body of [{ doc: exampleMeals }, { doc: exampleMeals, mode: "merge" }])
-      expect((await send(ctx, ctx.alice, "POST", "/api/meals/import", body)).statusCode).toBe(400);
+    expect((await send(ctx, ctx.alice, "POST", "/api/meals/import", { doc: exampleMeals, mode: "add" })).statusCode).toBe(404);
+    expect((await send(ctx, ctx.alice, "PUT", "/api/meals/x", { doc: exampleMeals })).statusCode).toBe(404);
   });
 
   it("deletes a meal with its ingredients", async () => {
     const ctx = await people();
-    const r = (await send(ctx, ctx.alice, "POST", "/api/meals/import", { doc: exampleMeals, mode: "add" })).json() as Json;
+    const r = await seed(ctx, ctx.alice, exampleMeals);
     const after = (await send(ctx, ctx.alice, "DELETE", `/api/meals/${r.meals[0].id}`)).json() as Json;
     expect(after.meals).toHaveLength(2);
     expect((ctx.db.prepare("SELECT COUNT(*) AS n FROM meal_ingredients").get() as { n: number }).n).toBe(after.meals.flatMap((m: Json) => m.ingredients).length);
     expect((await send(ctx, ctx.alice, "DELETE", `/api/meals/${r.meals[0].id}`)).statusCode).toBe(404);
   });
 
-  it("is all or nothing: past the limit, nothing is added", async () => {
+  it("is all or nothing: past the limit, a liked meal is not added", async () => {
     const ctx = await people();
-    const me = (await send(ctx, ctx.alice, "GET", "/api/me")).json() as Json;
-    const d = new UserData(ctx.db, me.id, () => clock.t);
-    d.importMeals(meals(Array.from({ length: MAX_MEALS - 1 }, (_, i) => `M${i}`)), "add");
-    const before = JSON.stringify(d.listMeals());
-    const doc = meals(["New 1", "New 2"], ["dinner"]); // 499 + 2 = 501
-    const r = await send(ctx, ctx.alice, "POST", "/api/meals/import", { doc, mode: "add" });
-    expect(r.statusCode).toBe(409);
-    expect(r.json()).toEqual({ error: "too_many_meals" });
-    expect(JSON.stringify(d.listMeals())).toBe(before);
+    await send(ctx, ctx.alice, "POST", "/api/stock/import", { doc: { format: "diet-tracker/stock@2", items: [{ name: "riz", quantity: 100, unit: "g", category: "starches", kcal: 350, referenceQuantity: 100 }] }, mode: "replace" });
+    await seed(ctx, ctx.alice, meals(Array.from({ length: MAX_MEALS }, (_, i) => `M${i}`)));
+    const r = await send(ctx, ctx.alice, "POST", "/api/proposals/like", { slot: "lunch", day: "2026-12-21", name: "Riz", items: [{ name: "riz", quantity: 80, unit: "g" }] });
+    expect([r.statusCode, r.json()]).toEqual([409, { error: "too_many_meals" }]);
+    expect(((await send(ctx, ctx.alice, "GET", "/api/meals")).json() as Json).meals).toHaveLength(MAX_MEALS);
   });
 });
 
@@ -241,7 +220,6 @@ describe("documents sent to the server", () => {
     expect(body.error).toBe("invalid_document");
     expect(body.detail.some((l: string) => l.startsWith("article n°3, unité"))).toBe(true);
     expect(((await send(ctx, ctx.alice, "GET", "/api/stock")).json() as Json).items).toEqual([]); // nothing stored
-    expect((await send(ctx, ctx.alice, "POST", "/api/meals/import", { doc: exampleStock, mode: "add" })).statusCode).toBe(400); // wrong kind
   });
 
   it("refuse a bad envelope or an unknown mode", async () => {
@@ -253,12 +231,11 @@ describe("documents sent to the server", () => {
 
   it("accept a large paste but refuse an absurd one", async () => {
     const ctx = await people();
-    const big = meals(Array.from({ length: 400 }, (_, i) => `Repas numéro ${i} avec un nom assez long pour peser`));
-    for (const m of big.meals) m.ingredients = Array.from({ length: 40 }, (_, k) => ({ name: `ingrédient ${k}`, quantity: 1, unit: "g" as const }));
+    const big = stock(Array.from({ length: 900 }, (_, i) => [`article numéro ${i} avec un nom assez long pour peser dans le corps`, 1, "g"] as [string, number, "g"]));
     expect(JSON.stringify({ doc: big }).length).toBeGreaterThan(64 * 1024); // beyond the default body limit
-    expect((await send(ctx, ctx.alice, "POST", "/api/meals/import", { doc: big, mode: "add" })).statusCode).toBe(200);
-    const huge = { doc: { format: "diet-tracker/meals@1", pad: "x".repeat(2 * 1024 * 1024) } };
-    expect((await send(ctx, ctx.alice, "POST", "/api/meals/import", huge)).statusCode).toBe(413);
+    expect((await send(ctx, ctx.alice, "POST", "/api/stock/import", { doc: big, mode: "add" })).statusCode).toBe(200);
+    const huge = { doc: { format: "diet-tracker/stock@1", pad: "x".repeat(2 * 1024 * 1024) }, mode: "add" };
+    expect((await send(ctx, ctx.alice, "POST", "/api/stock/import", huge)).statusCode).toBe(413);
   });
 
   it("store hostile text as plain text", async () => {
@@ -296,13 +273,10 @@ describe("done: the stock goes down", () => {
   const DAY = "2026-12-16";
   const setup = async () => {
     const ctx = await people();
-    const imp = (await send(ctx, ctx.alice, "POST", "/api/meals/import", { doc: {
-      format: "diet-tracker/meals@1",
-      meals: [
-        { name: "Riz au lait", slots: ["lunch"], ingredients: [{ name: "riz", quantity: 80, unit: "g" }, { name: "lait", quantity: 300, unit: "ml" }] },
-        { name: "Omelette", slots: ["lunch", "dinner"], ingredients: [{ name: "œuf", quantity: 3, unit: "piece" }, { name: "sel", quantity: 1, unit: "g" }] },
-      ],
-    }, mode: "add" })).json() as Json;
+    const imp = await seed(ctx, ctx.alice, { format: "diet-tracker/meals@1", meals: [
+      { name: "Riz au lait", slots: ["lunch"], ingredients: [{ name: "riz", quantity: 80, unit: "g" }, { name: "lait", quantity: 300, unit: "ml" }] },
+      { name: "Omelette", slots: ["lunch", "dinner"], ingredients: [{ name: "œuf", quantity: 3, unit: "piece" }, { name: "sel", quantity: 1, unit: "g" }] },
+    ] });
     await send(ctx, ctx.alice, "POST", "/api/stock/import", { doc: stock([["riz", 500, "g"], ["lait", 200, "ml"], ["œuf", 2, "piece"]]), mode: "replace" });
     const id = (n: string) => imp.meals.find((m: Json) => m.name === n).id as string;
     const done = (cookie: string, mealId: string, slot = "lunch", day = DAY) => send(ctx, cookie, "POST", `/api/meals/${mealId}/done`, { slot, day });
@@ -446,7 +420,7 @@ describe("shopping from points", () => {
 
   it("also counts what the older recipes held", async () => {
     const t = await setup();
-    const imp = (await send(t, t.alice, "POST", "/api/meals/import", { doc: { format: "diet-tracker/meals@1", meals: [{ name: "Bol", slots: ["lunch"], ingredients: [{ name: "tofu", quantity: 1, unit: "g" }] }] }, mode: "add" })).json() as Json;
+    const imp = await seed(t, t.alice, { format: "diet-tracker/meals@1", meals: [{ name: "Bol", slots: ["lunch"], ingredients: [{ name: "tofu", quantity: 1, unit: "g" }] }] });
     await send(t, t.alice, "POST", `/api/meals/${imp.meals[0].id}/done`, { slot: "lunch", day: "2026-12-10" });
     expect((await t.category("proteins")).proposed[0].name).toBe("tofu");
   });
@@ -504,86 +478,31 @@ describe("shopping from points", () => {
   });
 });
 
-describe("editing a meal and liking it", () => {
-  const DAY = "2026-12-17";
+describe("liking a meal", () => {
   const setup = async () => {
     const ctx = await people();
-    const imp = (await send(ctx, ctx.alice, "POST", "/api/meals/import", { mode: "add", doc: {
-      format: "diet-tracker/meals@1",
-      meals: [
-        { name: "Riz sauté", slots: ["lunch"], ingredients: [{ name: "riz", quantity: 80, unit: "g" }, { name: "œuf", quantity: 2, unit: "piece" }] },
-        { name: "Pâtes", slots: ["lunch", "dinner"], ingredients: [{ name: "pâtes", quantity: 90, unit: "g" }] },
-      ],
-    } })).json() as Json;
+    const imp = await seed(ctx, ctx.alice, { format: "diet-tracker/meals@1", meals: [
+      { name: "Riz sauté", slots: ["lunch"], ingredients: [{ name: "riz", quantity: 80, unit: "g" }] },
+      { name: "Pâtes", slots: ["lunch", "dinner"], ingredients: [{ name: "pâtes", quantity: 90, unit: "g" }] },
+    ] });
     const id = (n: string) => imp.meals.find((m: Json) => m.name === n).id as string;
-    const edit = (cookie: string, mealId: string, meal: Json | null, extra: Json = {}) =>
-      send(ctx, cookie, "PUT", `/api/meals/${mealId}`, { doc: { format: "diet-tracker/meals@1", meals: meal ? [meal] : [] , ...extra } });
     const list = async (cookie = ctx.alice) => ((await send(ctx, cookie, "GET", "/api/meals")).json() as Json).meals as Json[];
-    return { ...ctx, id, edit, list };
+    return { ...ctx, id, list };
   };
-  const riz = (over: Json = {}) => ({ name: "Riz cantonais", slots: ["lunch", "dinner"], ingredients: [{ name: "riz", quantity: 100, unit: "g" }, { name: "petit pois", quantity: 50, unit: "g" }], ...over });
-
-  it("rewrites a meal in place: new name, moments and ingredients, same id", async () => {
-    const t = await setup();
-    const r = await t.edit(t.alice, t.id("Riz sauté"), riz());
-    expect(r.statusCode).toBe(200);
-    const m = ((r.json() as Json).meals as Json[]).find((x) => x.id === t.id("Riz sauté"))!;
-    expect(m).toMatchObject({ name: "Riz cantonais", slots: ["lunch", "dinner"], liked: false });
-    expect(m.ingredients.map((i: Json) => i.name)).toEqual(["riz", "petit pois"]); // order kept, the egg is gone
-    expect((t.db.prepare("SELECT COUNT(*) AS n FROM meal_ingredients").get() as { n: number }).n).toBe(3); // 2 + 1, no orphan
-    expect(await t.list()).toHaveLength(2);
-  });
-
-  it("keeps what points at the meal: the 'j'aime', and the history follows the new name", async () => {
-    const t = await setup();
-    const rizId = t.id("Riz sauté");
-    await send(t, t.alice, "PUT", `/api/meals/${rizId}/like`, { liked: true });
-    await send(t, t.alice, "POST", `/api/meals/${rizId}/done`, { slot: "lunch", day: "2026-12-16" });
-    await t.edit(t.alice, rizId, riz());
-    expect((await t.list()).find((m) => m.id === rizId)!.liked).toBe(true);
-    expect(t.db.prepare("SELECT name_key FROM meal_log").get()).toEqual({ name_key: "riz cantonais" });
-  });
-
-  it("refuses a name another meal already has, and changes nothing", async () => {
-    const t = await setup();
-    const r = await t.edit(t.alice, t.id("Riz sauté"), riz({ name: "pâtes" }));
-    expect([r.statusCode, r.json()]).toEqual([409, { error: "name_taken" }]);
-    expect((await t.list()).map((m) => m.name)).toEqual(["Pâtes", "Riz sauté"]);
-    expect((await t.edit(t.alice, t.id("Riz sauté"), riz({ name: "RIZ SAUTÉ" }))).statusCode).toBe(200); // its own name, other case: fine
-  });
-
-  it("checks the document like an import, and wants exactly one meal", async () => {
-    const t = await setup();
-    const bad = await t.edit(t.alice, t.id("Pâtes"), riz({ slots: ["brunch"], ingredients: [{ name: "x", quantity: -1, unit: "g" }] }));
-    expect(bad.statusCode).toBe(400);
-    expect((bad.json() as Json).error).toBe("invalid_document");
-    expect(((bad.json() as Json).detail as string[]).length).toBeGreaterThan(0);
-    expect((await t.edit(t.alice, t.id("Pâtes"), null)).statusCode).toBe(400); // no meal
-    const two = { format: "diet-tracker/meals@1", meals: [riz(), riz({ name: "Autre" })] };
-    expect((await send(t, t.alice, "PUT", `/api/meals/${t.id("Pâtes")}`, { doc: two })).statusCode).toBe(400);
-    expect((await send(t, t.alice, "PUT", `/api/meals/${t.id("Pâtes")}`, { doc: two, extra: 1 })).statusCode).toBe(400);
-    expect((await t.list()).map((m) => m.name)).toEqual(["Pâtes", "Riz sauté"]); // untouched
-  });
 
   it("is only for the signed-in person's own meals", async () => {
     const t = await setup();
-    expect((await t.edit(t.bob, t.id("Pâtes"), riz())).statusCode).toBe(404);
     expect((await send(t, t.bob, "PUT", `/api/meals/${t.id("Pâtes")}/like`, { liked: true })).statusCode).toBe(404);
-    expect((await t.edit(t.alice, "no-such-meal", riz())).statusCode).toBe(404);
-    expect((await t.app.inject({ method: "PUT", url: `/api/meals/${t.id("Pâtes")}`, payload: {} } as never)).statusCode).toBe(401);
     expect((await t.list()).find((m) => m.name === "Pâtes")!.liked).toBe(false);
   });
 
-  it("the like is set, withdrawn, and survives replacing all meals", async () => {
+  it("the like is set, withdrawn and checked", async () => {
     const t = await setup();
     await send(t, t.alice, "PUT", `/api/meals/${t.id("Riz sauté")}/like`, { liked: true });
+    expect((await t.list()).find((m) => m.name === "Riz sauté")!.liked).toBe(true);
     const swapped = ((await send(t, t.alice, "PUT", `/api/meals/${t.id("Riz sauté")}/like`, { liked: false })).json() as Json).meals;
     expect(swapped.find((m: Json) => m.name === "Riz sauté").liked).toBe(false);
-    await send(t, t.alice, "PUT", `/api/meals/${t.id("Pâtes")}/like`, { liked: true });
-    await send(t, t.alice, "POST", "/api/meals/import", { mode: "replace", doc: meals(["pâtes", "Soupe"]) });
-    const after = await t.list();
-    expect(after.map((m) => [m.name, m.liked])).toEqual([["pâtes", true], ["Soupe", false]]);
-    expect((await send(t, t.alice, "PUT", `/api/meals/${after[0]!.id}/like`, { liked: "yes" })).statusCode).toBe(400);
+    expect((await send(t, t.alice, "PUT", `/api/meals/${t.id("Pâtes")}/like`, { liked: "yes" })).statusCode).toBe(400);
   });
 });
 
@@ -958,19 +877,14 @@ describe("generated meals", () => {
     expect(await kinds()).not.toContain("liked");
   });
 
-  it("old recipes are history only: never proposed, and an import replacing them keeps the liked ones", async () => {
+  it("old recipes are history only: never proposed, listed with their origin next to the liked ones", async () => {
     const t = await people();
     await load(t);
-    await send(t, t.alice, "POST", "/api/meals/import", { doc: { format: "diet-tracker/meals@1", meals: [{ name: "Riz au poulet", slots: ["lunch"], ingredients: [{ name: "riz", quantity: 80, unit: "g" }, { name: "poulet", quantity: 120, unit: "g" }] }] }, mode: "add" });
-    expect((await get(t)).proposals.every((x: Json) => x.kind === "generated")).toBe(true);
+    await seed(t, t.alice, { format: "diet-tracker/meals@1", meals: [{ name: "Riz au poulet", slots: ["lunch"], ingredients: [{ name: "riz", quantity: 80, unit: "g" }, { name: "poulet", quantity: 120, unit: "g" }] }] }, { liked: true });
+    expect((await get(t)).proposals.every((x: Json) => x.kind === "generated")).toBe(true); // liked or not, an old recipe is not proposed
     const p = (await get(t)).proposals[0];
-    await send(t, t.alice, "POST", "/api/proposals/like", { slot: "lunch", day: "2026-12-21", name: p.name, items: asItems(p) });
-    const r = (await send(t, t.alice, "POST", "/api/meals/import", { doc: { format: "diet-tracker/meals@1", meals: [{ name: "Autre", slots: ["dinner"], ingredients: [{ name: "sel", quantity: 1, unit: "g" }] }] }, mode: "replace" })).json() as Json;
-    expect(r.removed).toBe(1);
-    expect(r.meals.map((m: Json) => m.origin).sort()).toEqual(["legacy", "liked"]);
-    const liked = r.meals.find((m: Json) => m.origin === "liked");
-    const edit = await send(t, t.alice, "PUT", `/api/meals/${liked.id}`, { doc: { format: "diet-tracker/meals@1", meals: [{ name: "Changé", slots: ["lunch"], ingredients: [{ name: "riz", quantity: 1, unit: "g" }] }] } });
-    expect(edit.json()).toEqual({ error: "recipe_frozen" });
+    const meals = ((await send(t, t.alice, "POST", "/api/proposals/like", { slot: "lunch", day: "2026-12-21", name: p.name, items: asItems(p) })).json() as Json).meals as Json[];
+    expect(meals.map((m) => m.origin).sort()).toEqual(["legacy", "liked"]);
   });
 
   it("belongs to one person and needs a session", async () => {

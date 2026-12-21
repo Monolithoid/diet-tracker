@@ -1,9 +1,9 @@
 import { CATEGORY_LABELS, formatIssue, parseAll, toJson, toMarkdown, type ImportDoc, type ParseResult, type StockImportMode } from "@diet/shared";
-import { ApiError, importMeals, importSettings, importStock, importStructures } from "./api";
+import { ApiError, importSettings, importStock, importStructures } from "./api";
 import { el } from "./dom";
 import { copy, errorText, qty, SLOT_FR } from "./shared-ui";
 
-const KIND_FR = { meals: "Repas", stock: "Stock", structures: "Structures", settings: "Réglages" } as const;
+const KIND_FR = { stock: "Stock", structures: "Structures", settings: "Réglages" } as const;
 const STRUCTURE_FR = { breakfast: "Petit-déjeuner", meal: "Déjeuner et dîner" } as const;
 const BUDGET_FR = { breakfast: "Budget petit-déjeuner", lunch: "Budget déjeuner", dinner: "Budget dîner" } as const;
 const SOURCE_FR = { json: "JSON", markdown: "Markdown" } as const;
@@ -23,7 +23,7 @@ function preview(doc: ImportDoc): HTMLElement {
       }),
     );
   }
-  if (doc.kind === "settings") {
+  {
     const d = doc.doc;
     const rows: [string, string][] = [
       ...(["breakfast", "lunch", "dinner"] as const).flatMap((k): [string, string][] => (d.budgets?.[k] !== undefined ? [[BUDGET_FR[k], `${d.budgets[k]} points`]] : [])),
@@ -32,19 +32,6 @@ function preview(doc: ImportDoc): HTMLElement {
     ];
     return el("table", {}, el("tbody", {}, ...rows.map(([k, v]) => el("tr", {}, el("td", {}, k), el("td", {}, v)))));
   }
-  return el(
-    "div",
-    { class: "meals" },
-    ...doc.doc.meals.map((m) =>
-      el(
-        "section",
-        { class: "meal" },
-        el("h3", {}, m.name),
-        el("p", { class: "slots" }, m.slots.map((s) => SLOT_FR[s]).join(" · ")),
-        el("ul", {}, ...m.ingredients.map((i) => el("li", {}, `${qty(i)} ${i.name}`))),
-      ),
-    ),
-  );
 }
 
 /** Saving buttons for one valid document, and what happened. */
@@ -62,30 +49,7 @@ function saveBox(value: ImportDoc): HTMLElement {
     result.replaceChildren(el("p", { class: "status ok" }, summary), ...extra.map((x) => (typeof x === "string" ? el("p", { class: "note" }, x) : x)));
   };
 
-  if (value.kind === "meals") {
-    const run = async (mode: StockImportMode) => {
-      setBusy(true); // a second click must not import twice
-      try {
-        const r = await importMeals(value.doc, mode);
-        const skipped = r.skipped.length ? [el("ul", { class: "issues" }, ...r.skipped.map((s) => el("li", {}, `« ${s.name} » ignoré : ${s.reason}`)))] : [];
-        done(`${r.created} repas ajouté(s)${mode === "replace" ? `, ${r.removed} ancien(s) effacé(s)` : ""}${r.skipped.length ? `, ${r.skipped.length} ignoré(s)` : ""}.`, ...skipped, el("a", { href: "#meals" }, "Voir mes repas"));
-      } catch (e) {
-        fail(e);
-      }
-    };
-    const add = el("button", { type: "button" }, "Ajouter à mes repas");
-    const replace = el("button", { type: "button", class: "ghost" }, "Remplacer tous mes repas");
-    const confirm = el("div", { class: "confirm" });
-    add.onclick = () => void run("add");
-    replace.onclick = () => {
-      const yes = el("button", { type: "button", class: "danger" }, "Oui, remplacer");
-      const no = el("button", { type: "button", class: "ghost" }, "Annuler");
-      yes.onclick = () => void run("replace");
-      no.onclick = () => confirm.replaceChildren();
-      confirm.replaceChildren(el("p", {}, "Cela efface tous tes repas actuels (et donc le plan de la semaine) et les remplace par ce document. Ton historique « fait » est gardé."), yes, no);
-    };
-    box.append(el("p", { class: "actions" }, add, replace), confirm, el("p", { class: "note" }, "« Ajouter » garde tes repas : un repas du même nom est laissé tel quel. « Remplacer » repart de ce document."));
-  } else if (value.kind === "structures" || value.kind === "settings") {
+  if (value.kind === "structures" || value.kind === "settings") {
     const apply = el("button", { type: "button" }, value.kind === "structures" ? "Appliquer ces structures" : "Appliquer ces réglages");
     apply.onclick = async () => {
       setBusy(true);
@@ -137,7 +101,7 @@ function renderResult(out: HTMLElement, r: ParseResult<ImportDoc>, label = "") {
   }
   const { kind, doc } = r.value;
   const count =
-    r.value.kind === "meals" ? `${r.value.doc.meals.length} repas` : r.value.kind === "stock" ? `${r.value.doc.items.length} article(s)` : r.value.kind === "structures" ? `${Object.keys(r.value.doc.structures).length} structure(s)` : "réglages à appliquer";
+    r.value.kind === "stock" ? `${r.value.doc.items.length} article(s)` : r.value.kind === "structures" ? `${Object.keys(r.value.doc.structures).length} structure(s)` : "réglages à appliquer";
   out.append(el("p", { class: "status ok" }, `${label}${KIND_FR[kind]} reconnus (${SOURCE_FR[r.source]}) : ${count}.`));
   if (r.extracted) out.append(el("p", { class: "note" }, "Le document a été extrait du texte collé (bloc de code)."));
   out.append(preview(r.value), saveBox(r.value));
@@ -149,7 +113,7 @@ function renderResult(out: HTMLElement, r: ParseResult<ImportDoc>, label = "") {
 }
 
 export function mountImportPanel(root: HTMLElement) {
-  const input = el("textarea", { rows: 12, spellcheck: false, placeholder: "Colle ici des repas, un stock, des structures ou des réglages, en JSON ou en Markdown…", ariaLabel: "Texte à importer" });
+  const input = el("textarea", { rows: 12, spellcheck: false, placeholder: "Colle ici un stock, des structures ou des réglages, en JSON ou en Markdown…", ariaLabel: "Texte à importer" });
   const out = el("div", { class: "result", ariaLive: "polite" });
   let timer: number | undefined;
   const run = () => {
@@ -167,7 +131,7 @@ export function mountImportPanel(root: HTMLElement) {
     el(
       "p",
       {},
-      "Colle le texte préparé par ton assistant IA : repas, stock, structures ou réglages, JSON ou Markdown, le site reconnaît tout seul. ",
+      "Colle le texte préparé par ton assistant IA : stock, structures ou réglages, JSON ou Markdown, le site reconnaît tout seul. ",
       el("a", { href: "/format" }, "Voir le format et le texte à donner à l'IA"),
       ".",
     ),

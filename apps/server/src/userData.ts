@@ -44,11 +44,7 @@ import {
   type StructuresDoc,
   type Unit,
   type Missing,
-  type Meal,
-  type MealsDoc,
-  type MealsImportMode,
   type Slot,
-  type MealsImportResult,
   type StockImportResult,
   type StockImportMode,
   type StockSheetsMode,
@@ -105,74 +101,6 @@ export class UserData {
         ingredients: byMeal.get(String(m.id)) ?? [],
       })),
     );
-  }
-
-  /**
-   * `add`: new meals are added, a meal whose name already exists is left as it is (and reported).
-   * `replace`: all current meals are erased first (the journal is kept, so the rotation survives).
-   * All or nothing.
-   */
-  importMeals(doc: MealsDoc, mode: MealsImportMode): MealsImportResult {
-    let created = 0;
-    let removed = 0;
-    const skipped: { name: string; reason: string }[] = [];
-    tx(this.db, () => {
-      const t = this.now();
-      let liked = new Set<string>();
-      if (mode === "replace") {
-        // The "j'aime" of a meal survives a replacement when the new document has a meal of the same name.
-        liked = new Set((this.db.prepare("SELECT name_key FROM meals WHERE user_id = ? AND liked = 1").all(this.userId) as Row[]).map((r) => String(r.name_key)));
-        // Only the old recipes: the recipes liked from generated meals are not part of what an import replaces.
-        removed = Number((this.db.prepare("SELECT COUNT(*) AS n FROM meals WHERE user_id = ? AND origin = 'legacy'").get(this.userId) as { n: number }).n);
-        this.db.prepare("DELETE FROM meals WHERE user_id = ? AND origin = 'legacy'").run(this.userId); // the ingredients follow (ON DELETE CASCADE)
-      }
-      for (const m of doc.meals) {
-        const key = normName(m.name);
-        if (this.db.prepare("SELECT 1 FROM meals WHERE user_id = ? AND name_key = ?").get(this.userId, key)) {
-          skipped.push({ name: m.name, reason: "un repas porte déjà ce nom : laissé tel quel" });
-          continue;
-        }
-        const id = randomUUID();
-        this.db
-          .prepare("INSERT INTO meals (id, user_id, name, name_key, breakfast, lunch, dinner, liked, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-          .run(id, this.userId, m.name, key, m.slots.includes("breakfast") ? 1 : 0, m.slots.includes("lunch") ? 1 : 0, m.slots.includes("dinner") ? 1 : 0, liked.has(key) ? 1 : 0, t, t);
-        created++;
-        m.ingredients.forEach((ing, position) =>
-          this.db
-            .prepare("INSERT INTO meal_ingredients (user_id, meal_id, position, name, name_key, quantity, unit) VALUES (?, ?, ?, ?, ?, ?, ?)")
-            .run(this.userId, id, position, ing.name, normName(ing.name), round3(ing.quantity), ing.unit),
-        );
-      }
-      const n = this.db.prepare("SELECT COUNT(*) AS n FROM meals WHERE user_id = ?").get(this.userId) as { n: number };
-      if (n.n > MAX_MEALS) throw new HttpError(409, "too_many_meals"); // rolls everything back
-    });
-    return { created, removed, skipped, meals: this.listMeals() };
-  }
-
-  /**
-   * Rewrites one meal (name, moments, ingredients) and keeps everything that points at it: its id (so the plan
-   * keeps it), its "j'aime", and its history (the journal follows the new name). A name already used by another
-   * meal is refused. All or nothing.
-   */
-  updateMeal(id: string, m: Meal): StoredMeal[] {
-    tx(this.db, () => {
-      const old = this.db.prepare("SELECT name_key, origin FROM meals WHERE id = ? AND user_id = ?").get(id, this.userId) as { name_key: string; origin: string } | undefined;
-      if (!old) throw new HttpError(404, "meal_not_found");
-      if (old.origin === "liked") throw new HttpError(409, "recipe_frozen"); // quantities and points stay as they were liked
-      const key = normName(m.name);
-      if (this.db.prepare("SELECT 1 FROM meals WHERE user_id = ? AND name_key = ? AND id <> ?").get(this.userId, key, id)) throw new HttpError(409, "name_taken");
-      this.db
-        .prepare("UPDATE meals SET name = ?, name_key = ?, breakfast = ?, lunch = ?, dinner = ?, updated_at = ? WHERE id = ? AND user_id = ?")
-        .run(m.name, key, m.slots.includes("breakfast") ? 1 : 0, m.slots.includes("lunch") ? 1 : 0, m.slots.includes("dinner") ? 1 : 0, this.now(), id, this.userId);
-      this.db.prepare("DELETE FROM meal_ingredients WHERE meal_id = ? AND user_id = ?").run(id, this.userId);
-      m.ingredients.forEach((ing, position) =>
-        this.db
-          .prepare("INSERT INTO meal_ingredients (user_id, meal_id, position, name, name_key, quantity, unit) VALUES (?, ?, ?, ?, ?, ?, ?)")
-          .run(this.userId, id, position, ing.name, normName(ing.name), round3(ing.quantity), ing.unit),
-      );
-      if (old.name_key !== key) this.db.prepare("UPDATE meal_log SET name_key = ?, meal_name = ? WHERE user_id = ? AND name_key = ?").run(key, m.name, this.userId, old.name_key);
-    });
-    return this.listMeals();
   }
 
   setLiked(id: string, liked: boolean): StoredMeal[] {

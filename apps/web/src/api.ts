@@ -1,4 +1,4 @@
-import type { AdminUser, BuyResponse, DoneResponse, MealPoint, PlanRange, ShoppingResponse, StockItem, Unit, Slot, MealsDoc, MealsImportResult, Me, AnyStockDoc, StockImportMode, StockSheetsMode, StockImportResult, StoredMeal, StoredStockItem, SettingsDoc, SettingsResponse, StructuresDoc, Proposal, ProposalsResponse, Missing } from "@diet/shared";
+import type { AdminUser, BuyResponse, DoneResponse, MealPoint, PlanRange, ShoppingResponse, StockItem, Unit, Slot, Me, AnyStockDoc, StockImportMode, StockSheetsMode, StockImportResult, StoredMeal, StoredStockItem, SettingsDoc, SettingsResponse, StructuresDoc, Proposal, ProposalsResponse, Missing } from "@diet/shared";
 
 export class ApiError extends Error {
   constructor(
@@ -42,8 +42,6 @@ export const saveProfile = (nickname: string | null, avatar: string | null) => c
 export const deleteMe = (confirm: string) => call<void>("DELETE", "/api/me", { confirm });
 
 export const getMeals = () => call<{ meals: StoredMeal[] }>("GET", "/api/meals");
-export const importMeals = (doc: MealsDoc, mode: StockImportMode) => call<MealsImportResult>("POST", "/api/meals/import", { doc, mode });
-export const updateMeal = (id: string, doc: MealsDoc) => call<{ meals: StoredMeal[] }>("PUT", `/api/meals/${encodeURIComponent(id)}`, { doc });
 export const likeMeal = (id: string, liked: boolean) => call<{ meals: StoredMeal[] }>("PUT", `/api/meals/${encodeURIComponent(id)}/like`, { liked });
 export const deleteMeal = (id: string) => call<{ meals: StoredMeal[] }>("DELETE", `/api/meals/${encodeURIComponent(id)}`);
 

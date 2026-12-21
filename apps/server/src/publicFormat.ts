@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { FastifyInstance } from "fastify";
-import { AI_PROMPT_FR, FORMAT_SPEC_MD, mealsJsonSchema, settingsJsonSchema, stock2JsonSchema, stockJsonSchema, structuresJsonSchema } from "@diet/shared";
+import { AI_PROMPT_FR, FORMAT_SPEC_MD, settingsJsonSchema, stock2JsonSchema, stockJsonSchema, structuresJsonSchema } from "@diet/shared";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
@@ -12,7 +12,6 @@ export function registerPublicFormat(app: FastifyInstance) {
   const headers = { "cache-control": "public, max-age=300", "x-content-type-options": "nosniff" };
 
   app.get("/format.md", async (_req, reply) => reply.headers(headers).type("text/markdown; charset=utf-8").send(FORMAT_SPEC_MD));
-  app.get("/format/meals.schema.json", async (_req, reply) => reply.headers(headers).type("application/schema+json; charset=utf-8").send(mealsJsonSchema));
   app.get("/format/stock.schema.json", async (_req, reply) => reply.headers(headers).type("application/schema+json; charset=utf-8").send(stockJsonSchema));
   app.get("/format/stock2.schema.json", async (_req, reply) => reply.headers(headers).type("application/schema+json; charset=utf-8").send(stock2JsonSchema));
 
@@ -57,9 +56,8 @@ document.getElementById('copy-full').onclick = function () { copy(part('instruct
 </style></head><body>
 <a href="/"><img class="brand" src="/logo-wide.png" alt="Darkbouff — No Eat Run" width="1200" height="248"></a>
 <h1>Format d'import</h1>
-<p>Cette page décrit les formats de copier-coller du site : des <strong>repas</strong> et un <strong>stock</strong>, en JSON ou en Markdown.
-Une IA peut la lire directement : <a href="/format.md">/format.md</a> (texte), <a href="/format/meals.schema.json">schéma des repas</a>,
-<a href="/format/stock2.schema.json">schéma du stock</a> (<code>stock@2</code> ; <a href="/format/stock.schema.json">ancien schéma <code>stock@1</code></a>).</p>
+<p>Cette page décrit les formats de copier-coller du site : un <strong>stock</strong> (avec la fiche de chaque aliment), des <strong>structures de repas</strong> et des <strong>réglages</strong>, en JSON ou en Markdown.
+Une IA peut la lire directement : <a href="/format.md">/format.md</a> (texte), <a href="/format/stock2.schema.json">schéma du stock</a> (<code>stock@2</code> ; <a href="/format/stock.schema.json">ancien schéma <code>stock@1</code></a>).</p>
 <h2>Texte à donner à ton IA</h2>
 <p>Trois parties, que tu peux copier séparément : les <strong>instructions</strong>, l'<strong>adresse</strong> de la spécification (si ton assistant peut ouvrir des liens)
 et la <strong>spécification</strong> elle-même (sinon).</p>
