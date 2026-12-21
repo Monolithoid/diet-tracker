@@ -767,6 +767,17 @@ describe("generated meals", () => {
     expect(r.proposals[0].name).toMatch(/ et /);
   });
 
+  it("tells every session which meal is already noted for the day and slot", async () => {
+    const t = await people();
+    await load(t);
+    const p = (await get(t)).proposals[0];
+    expect((await get(t)).eaten).toBeUndefined();
+    await send(t, t.alice, "POST", "/api/proposals/done", { slot: "lunch", day: "2026-12-21", name: p.name, items: asItems(p) });
+    expect((await get(t)).eaten).toBe(p.name);
+    expect((await get(t, "dinner")).eaten).toBeUndefined(); // another slot is still open
+    expect((await get(t, "lunch", t.bob)).eaten).toBeUndefined(); // another person
+  });
+
   it("uses the budget of the slot and refuses bad input", async () => {
     const t = await people();
     await load(t);

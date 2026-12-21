@@ -156,6 +156,8 @@ export interface ProposalsResponse {
   /** The budget of this meal, in points, and the range the tolerance allows. */
   budget: { target: number; min: number; max: number };
   proposals: Proposal[];
+  /** Name of the meal already noted as eaten for this day and slot (any session): the browser shows it as done. */
+  eaten?: string;
   /** Why there is nothing balanced to propose (the recipes the person liked may still be listed above). */
   empty?: { reason: "no_sheets" | "no_food" | "no_balanced"; categories?: Category[] };
 }

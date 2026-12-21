@@ -252,6 +252,12 @@ export class UserData {
 
   /** Liked recipes first (when feasible), then meals composed from the stock and the budget. */
   proposals(slot: Slot, day: string): ProposalsResponse {
+    const r = this.proposalsOf(slot, day);
+    const done = this.db.prepare("SELECT meal_name FROM meal_log WHERE user_id = ? AND day = ? AND slot = ? ORDER BY done_at DESC, rowid DESC LIMIT 1").get(this.userId, day, slot) as Row | undefined;
+    return done ? { ...r, eaten: String(done.meal_name) } : r;
+  }
+
+  private proposalsOf(slot: Slot, day: string): ProposalsResponse {
     const ctx = this.composeContext(slot, day);
     const { min, max } = budgetRange(this.getSettings().settings, slot);
     const budget = { target: ctx.budget, min: round2(min), max: round2(max) };
