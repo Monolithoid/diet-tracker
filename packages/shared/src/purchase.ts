@@ -22,6 +22,8 @@ export interface PurchaseFood {
   liked?: boolean;
   /** Fresh: a surplus would be wasted. Otherwise it keeps (frozen, tinned, dry) and the surplus of a lot goes to the stock. */
   fresh?: boolean;
+  /** A usual portion, in `unit`: the quantity suggested to vary with a food that keeps, when it has no purchase lot. */
+  standardPortion?: number;
   /** In stock, in `unit` (0: used up, still a known food). */
   quantity: number;
   /** Past this day (`YYYY-MM-DD`) the stock of this food does not count. */
@@ -54,6 +56,8 @@ export interface Proposed {
   unit: Unit;
   quantity: number;
   points: number;
+  /** Not needed for the points: a food that keeps, suggested to vary the category. Optional to buy; not part of `bought`. */
+  diversity?: boolean;
 }
 export interface CategoryPurchase {
   category: Category;
@@ -147,6 +151,23 @@ function spread(ctx: PurchaseContext, category: Category, toBuy: number): { prop
   return { proposed, bought: proposed.reduce((s, p) => s + pointsFor(foods.find((f) => f.name === p.name)!, p.quantity), 0) };
 }
 
+/**
+ * Foods that keep, not in stock (or past their date), to bring a category up to `foodsPerSplit` different foods.
+ * Never a fresh food: its surplus would be wasted. One lot of each (or a usual portion): the person decides what to buy.
+ */
+function variety(ctx: PurchaseContext, category: Category, proposed: Proposed[]): Proposed[] {
+  const have = new Set(ctx.foods.filter((f) => f.category === category && f.quantity > 0 && (f.expiresOn === undefined || f.expiresOn >= ctx.today)).map((f) => normName(f.name)));
+  for (const p of proposed) have.add(normName(p.name));
+  const out: Proposed[] = [];
+  for (const f of inOrder(ctx.foods, category, ctx.history ?? {})) {
+    if (have.size + out.length >= ctx.foodsPerSplit) break;
+    if (f.fresh || have.has(normName(f.name))) continue;
+    const quantity = f.purchaseLot ?? f.standardPortion ?? lotQuantity(f, 1);
+    if (quantity > 0) out.push({ name: f.name, unit: f.unit, quantity, points: round2(pointsFor(f, quantity)), diversity: true });
+  }
+  return out;
+}
+
 export function planPurchase(ctx: PurchaseContext): CategoryPurchase[] {
   const out: CategoryPurchase[] = [];
   for (const category of CATEGORIES) {
@@ -160,7 +181,7 @@ export function planPurchase(ctx: PurchaseContext): CategoryPurchase[] {
       need: round2(need),
       stock: round2(stock),
       toBuy: round2(toBuy),
-      proposed,
+      proposed: [...proposed, ...variety(ctx, category, proposed)],
       bought: round2(bought),
       surplus: round2(Math.max(0, bought - toBuy)),
       unknown: toBuy > EPS && !ctx.foods.some((f) => f.category === category && f.kcal > 0),

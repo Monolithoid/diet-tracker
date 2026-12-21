@@ -388,7 +388,7 @@ export class UserData {
         : [
             {
               name: i.name, category: i.category, unit: i.unit, kcal: i.kcal, referenceQuantity: i.referenceQuantity, quantity: i.quantity,
-              ...(i.purchaseLot ? { purchaseLot: i.purchaseLot } : {}), ...(i.liked ? { liked: true } : {}), ...(i.fresh ? { fresh: true } : {}), ...(i.expiresOn ? { expiresOn: i.expiresOn } : {}),
+              ...(i.standardPortion ? { standardPortion: i.standardPortion } : {}), ...(i.purchaseLot ? { purchaseLot: i.purchaseLot } : {}), ...(i.liked ? { liked: true } : {}), ...(i.fresh ? { fresh: true } : {}), ...(i.expiresOn ? { expiresOn: i.expiresOn } : {}),
             },
           ],
     );

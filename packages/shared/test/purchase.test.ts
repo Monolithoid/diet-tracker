@@ -11,6 +11,7 @@ const ctx = (foods: PurchaseFood[], o: Partial<PurchaseContext> = {}): PurchaseC
   foods, structures, budgets, remaining: { breakfast: 0, lunch: 1, dinner: 0 }, tolerance: 10, foodsPerSplit: 3, today: "2026-12-21", ...o,
 });
 const get = (r: ReturnType<typeof planPurchase>, c: string) => r.find((x) => x.category === c)!;
+const needed = (c: { proposed: { name: string; diversity?: boolean }[] }) => c.proposed.filter((p) => !p.diversity).map((p) => p.name);
 
 describe("need and stock", () => {
   it("adds breakfasts, lunches and dinners at their budget times the category's share", () => {
@@ -71,7 +72,7 @@ describe("spreading over foods", () => {
   });
   it("one lot that covers everything leaves a single food", () => {
     const r = get(planPurchase(ctx([food("a", { liked: true, purchaseLot: 150 }), food("b"), food("c")])), "starches");
-    expect(r.proposed.map((p) => p.name)).toEqual(["a"]);
+    expect(needed(r)).toEqual(["a"]);
   });
   it("a very large quantity does not gain an extra lot to float error", () => {
     const piece = food("x", { unit: "piece", kcal: 50, referenceQuantity: 1 }); // 1 point per piece
@@ -82,9 +83,9 @@ describe("spreading over foods", () => {
     const s: Structures = { breakfast: structures.breakfast, meal: [{ category: "starches", min: 1, max: 1, share: 100 }] };
     const big = food("big", { liked: true, purchaseLot: 10000 });
     const r = get(planPurchase(ctx([big, food("small")], { structures: s })), "starches");
-    expect(r.proposed.map((p) => p.name)).toEqual(["small", "big"]); // big overshoots at first, but keeps: it covers the rest
+    expect(needed(r)).toEqual(["small", "big"]); // big overshoots at first, but keeps: it covers the rest
     const none = get(planPurchase(ctx([big, food("huge", { purchaseLot: 50000 })], { structures: s })), "starches");
-    expect(none.proposed.map((p) => p.name)).toEqual(["big"]); // the smallest overshoot, which already covers everything
+    expect(needed(none)).toEqual(["big"]); // the smallest overshoot, which already covers everything
   });
   it("a lot that keeps may overshoot to cover what is left; a fresh one never does after the first food", () => {
     const s: Structures = { breakfast: structures.breakfast, meal: [{ category: "starches", min: 1, max: 1, share: 100 }] };
@@ -152,7 +153,7 @@ describe("planPurchase: properties", () => {
         expect(c.toBuy).toBeCloseTo(Math.max(0, c.need - c.stock), 1);
         expect(c.surplus).toBeGreaterThanOrEqual(0);
         expect(c.surplus).toBeCloseTo(Math.max(0, c.bought - c.toBuy), 1);
-        if (c.toBuy === 0) expect(c.proposed).toEqual([]);
+        if (c.toBuy === 0) expect(needed(c)).toEqual([]);
       }
   });
   it("proposes whole lots, whole pieces, distinct foods, at most the setting", () => {
@@ -196,5 +197,30 @@ describe("planPurchase: properties", () => {
   });
   it("defaults are usable", () => {
     expect(planPurchase(ctx([], { budgets: DEFAULT_SETTINGS.budgets, structures: DEFAULT_STRUCTURES, remaining: { breakfast: 1, lunch: 1, dinner: 1 } })).every((c) => c.unknown)).toBe(true);
+  });
+});
+
+describe("variety: foods that keep, to vary", () => {
+  const s: Structures = { breakfast: structures.breakfast, meal: [{ category: "starches", min: 1, max: 1, share: 100 }] };
+  const one = (foods: PurchaseFood[], o: Partial<PurchaseContext> = {}) => get(planPurchase(ctx(foods, { structures: s, ...o })), "starches");
+
+  it("suggests foods that keep when the stock covers the need but holds too few different foods", () => {
+    const r = one([food("riz", { quantity: 100000 }), food("pâtes", { standardPortion: 80 }), food("quinoa", { purchaseLot: 500 }), food("pain", { fresh: true })]);
+    expect(r).toMatchObject({ toBuy: 0, bought: 0, surplus: 0 });
+    expect(r.proposed).toEqual([
+      { name: "pâtes", unit: "g", quantity: 80, points: 1.6, diversity: true },
+      { name: "quinoa", unit: "g", quantity: 500, points: 10, diversity: true },
+    ]); // 3 foods in all with the one in stock; the fresh one is never suggested
+  });
+  it("counts what is proposed for the need, and leaves a category alone once it has enough foods", () => {
+    const r = one([food("riz", { quantity: 100000 }), food("pâtes", { quantity: 50 }), food("quinoa", { quantity: 50 }), food("orge")]);
+    expect(r.proposed).toEqual([]);
+    const need = one([food("riz"), food("pâtes", { standardPortion: 80 }), food("quinoa", { standardPortion: 80 }), food("orge", { standardPortion: 80 })]);
+    expect(need.proposed.filter((p) => !p.diversity).length).toBe(3);
+    expect(need.proposed.some((p) => p.diversity)).toBe(false); // already 3 foods bought
+  });
+  it("treats a past-date food as missing, and never suggests a fresh food to vary", () => {
+    const r = one([food("riz", { quantity: 100000 }), food("vieux", { quantity: 100, expiresOn: "2026-12-01", standardPortion: 80 }), food("pain", { fresh: true }), food("quinoa", { standardPortion: 80 })]);
+    expect(r.proposed.map((p) => p.name)).toEqual(["quinoa", "vieux"]); // "vieux" is past its date: it counts for nothing, so it can be bought again
   });
 });
