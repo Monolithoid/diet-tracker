@@ -149,3 +149,10 @@ button.icon.big .ico { width: 1.9rem; height: 1.9rem; stroke-width: 2.6; }
 .points input[type="number"] { width: 5.5rem; }
 .points table input[type="number"] { width: 4.5rem; }
 .points-section { margin: 1.5rem 0; }
+
+/* Details of a stock line, open under it */
+.editor { padding: .5rem 0 1rem; }
+.editor .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: .6rem .8rem; }
+.editor .field { display: flex; flex-direction: column; gap: .2rem; }
+.editor .field input, .editor .field select { margin: 0; width: 100%; }
+.editor .check { display: inline-flex; gap: .35rem; align-items: center; margin-right: .8rem; }

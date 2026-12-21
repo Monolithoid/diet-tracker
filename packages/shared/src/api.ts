@@ -2,9 +2,9 @@ import { z } from "zod";
 import { ingredientSchema, mealSchema, SLOTS, stockItemSchema, UNITS, type Slot, type Unit } from "./core";
 import { isDay, isPlanDay, isRangeValid, type PlanRange } from "./planner";
 import type { CategoryPurchase, Proposed, Remaining } from "./purchase";
-import { stockItem2Schema } from "./stock2";
+import { isIsoDay, stockItem2Schema } from "./stock2";
 import type { Settings } from "./settings";
-import type { Category } from "./points";
+import { CATEGORIES, type Category } from "./points";
 import { quantitySchema } from "./core";
 import type { Structures } from "./structures";
 
@@ -78,13 +78,30 @@ export type StockSheetsMode = StockImportMode | "sheets";
 
 export const addStockBodySchema = stockItemSchema;
 /**
- * A new quantity (0 keeps the line, used up), a new conservation, or both. `expectedQuantity` is the quantity the
- * page was showing: if the line holds something else by now (another device, a meal noted), the change is
- * refused (409 `stock_changed`) instead of overwriting it.
+ * Everything on a stock line can change except its name and unit (they identify the food for the meals and the history).
+ * `expectedQuantity` is the quantity the page was showing: if the line holds something else by now (another device, a
+ * meal noted), the change is refused (409 `stock_changed`) instead of overwriting it. `null` clears a date, the moments
+ * or the purchase lot. The sheet fields (category, calories...) are saved on the food, whatever the line.
  */
+const stockAmount = z.number().min(0.001).max(100000);
 export const patchStockBodySchema = z
-  .strictObject({ quantity: z.number().min(0).max(100000).optional(), fresh: z.boolean().optional(), expectedQuantity: z.number().min(0).max(100000).optional() })
-  .refine((b) => b.quantity !== undefined || b.fresh !== undefined, "rien à changer");
+  .strictObject({
+    quantity: z.number().min(0).max(100000).optional(),
+    fresh: z.boolean().optional(),
+    expectedQuantity: z.number().min(0).max(100000).optional(),
+    expiresOn: z.string().refine(isIsoDay, "date invalide (AAAA-MM-JJ)").nullable().optional(),
+    category: z.enum(CATEGORIES).optional(),
+    kcal: z.number().min(0).max(100000).optional(),
+    referenceQuantity: stockAmount.optional(),
+    standardPortion: stockAmount.optional(),
+    minPortion: stockAmount.optional(),
+    maxPortion: stockAmount.optional(),
+    slots: z.array(z.enum(SLOTS)).min(1).max(SLOTS.length).refine((a) => new Set(a).size === a.length, "moment en double").nullable().optional(),
+    purchaseLot: stockAmount.nullable().optional(),
+    liked: z.boolean().optional(),
+  })
+  .refine((b) => Object.keys(b).some((k) => k !== "expectedQuantity" && (b as Record<string, unknown>)[k] !== undefined), "rien à changer");
+export type PatchStock = z.infer<typeof patchStockBodySchema>;
 
 export interface StockImportResult {
   added: number;
