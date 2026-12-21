@@ -7,6 +7,7 @@ import { icon, type IconName } from "./icons";
 import { mountImportPanel } from "./import-panel";
 import { mountMealsPanel } from "./meals-panel";
 import { mountSettingsPanel } from "./settings-panel";
+import { mountSheetsPanel } from "./sheets-panel";
 import { mountShoppingPanel } from "./shopping-panel";
 import { mountStockPanel } from "./stock-panel";
 
@@ -53,12 +54,13 @@ function showLogin() {
   );
 }
 
-type Tab = "meals" | "stock" | "shopping" | "import" | "settings" | "admin";
+type Tab = "meals" | "stock" | "sheets" | "shopping" | "import" | "settings" | "admin";
 
 function showApp(me: Me) {
   const ICONS: Record<Tab, IconName> = {
     meals: "meal",
     stock: "stock",
+    sheets: "format",
     shopping: "cart",
     import: "import",
     settings: "gear",
@@ -67,6 +69,7 @@ function showApp(me: Me) {
   const tabs: [Tab, string][] = [
     ["meals", "Repas"],
     ["stock", "Stock"],
+    ["sheets", "Fiches"],
     ["shopping", "Courses"],
     ["import", "Importer"],
     ["settings", "Réglages"],
@@ -170,6 +173,7 @@ function showApp(me: Me) {
         fillWho();
       });
     else if (tab === "stock") mountStockPanel(main);
+    else if (tab === "sheets") mountSheetsPanel(main);
     else if (tab === "shopping") mountShoppingPanel(main);
     else mountMealsPanel(main);
   };

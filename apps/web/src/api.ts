@@ -1,4 +1,4 @@
-import type { AdminUser, BuyResponse, DoneResponse, PlanEntry, PlanRange, ShoppingResponse, StockItem, Unit, Slot, SuggestionResponse, MealsDoc, MealsImportResult, Me, AnyStockDoc, StockImportMode, StockImportResult, StoredMeal, StoredStockItem, SettingsDoc, SettingsResponse, StructuresDoc } from "@diet/shared";
+import type { AdminUser, BuyResponse, DoneResponse, PlanEntry, PlanRange, ShoppingResponse, StockItem, Unit, Slot, SuggestionResponse, MealsDoc, MealsImportResult, Me, AnyStockDoc, StockImportMode, StockSheetsMode, StockImportResult, StoredMeal, StoredStockItem, SettingsDoc, SettingsResponse, StructuresDoc } from "@diet/shared";
 
 export class ApiError extends Error {
   constructor(
@@ -49,7 +49,7 @@ export const deleteMeal = (id: string) => call<{ meals: StoredMeal[] }>("DELETE"
 
 type Items = { items: StoredStockItem[] };
 export const getStock = () => call<Items>("GET", "/api/stock");
-export const importStock = (doc: AnyStockDoc, mode: StockImportMode) => call<StockImportResult>("POST", "/api/stock/import", { doc, mode });
+export const importStock = (doc: AnyStockDoc, mode: StockSheetsMode) => call<StockImportResult>("POST", "/api/stock/import", { doc, mode });
 export const addStock = (item: StockItem) => call<Items>("POST", "/api/stock", item);
 export const updateStock = (id: string, patch: { quantity?: number; fresh?: boolean }) => call<Items>("PATCH", `/api/stock/${encodeURIComponent(id)}`, patch);
 export const deleteStock = (id: string) => call<Items>("DELETE", `/api/stock/${encodeURIComponent(id)}`);

@@ -39,6 +39,7 @@ import {
   type MealsImportResult,
   type StockImportResult,
   type StockImportMode,
+  type StockSheetsMode,
   type StoredMeal,
   type StoredStockItem,
 } from "@diet/shared";
@@ -570,10 +571,10 @@ export class UserData {
   }
 
   /**
-   * `replace` erases the current quantities first (the food sheets stay: calories are never asked twice);
+   * `sheets` writes the food sheets only. `replace` erases the current quantities first (the food sheets stay: calories are never asked twice);
    * `add` sums quantities. All or nothing, except lines refused one by one with their reason.
    */
-  importStock(doc: AnyStockDoc, mode: StockImportMode): StockImportResult {
+  importStock(doc: AnyStockDoc, mode: StockSheetsMode): StockImportResult {
     let added = 0;
     let updated = 0;
     const skipped: { name: string; reason: string }[] = [];
@@ -582,6 +583,21 @@ export class UserData {
       if (mode === "replace") this.db.prepare("DELETE FROM stock_items WHERE user_id = ?").run(this.userId);
       for (const item of doc.items as StockItem2[]) {
         const row = this.stockRow(normName(item.name));
+        if (mode === "sheets") {
+          // Only the sheet: the quantity of the line is whatever the person already has.
+          if (row && row.unit !== item.unit) {
+            skipped.push({ name: item.name, reason: `déjà au stock en ${unitLabel(String(row.unit))}, pas en ${unitLabel(item.unit)} (pas de conversion)` });
+            continue;
+          }
+          const sheet = this.resolveSheet(item, true);
+          if ("skip" in sheet) skipped.push({ name: item.name, reason: sheet.skip });
+          else if (!sheet.write) skipped.push({ name: item.name, reason: "aucune fiche à enregistrer : donne la catégorie et les calories" });
+          else {
+            this.writeFood(item, sheet.write, sheet.food);
+            updated++;
+          }
+          continue;
+        }
         if (row && row.unit !== item.unit) {
           skipped.push({ name: item.name, reason: `déjà au stock en ${unitLabel(String(row.unit))}, pas en ${unitLabel(item.unit)} (pas de conversion)` });
           continue;
