@@ -81,6 +81,33 @@ describe("who can reach the data", () => {
     expect((await send(ctx, ctx.alice, "PATCH", url, { fresh: true })).statusCode).toBe(200); // no expectation: unchanged behaviour
   });
 
+  it("changes every detail of a stock line, and the sheet lives on the food", async () => {
+    const ctx = await people();
+    const get = async () => (((await send(ctx, ctx.alice, "GET", "/api/stock")).json() as Json).items as Json[]).find((i) => i.name === "riz")!;
+    await send(ctx, ctx.alice, "POST", "/api/stock", { name: "riz", quantity: 500, unit: "g" });
+    const line = await get();
+    const url = `/api/stock/${line.id}`;
+    // A line without a sheet cannot get half of one.
+    expect((await send(ctx, ctx.alice, "PATCH", url, { purchaseLot: 500 })).statusCode).toBe(422);
+    const sheet = { category: "starches", kcal: 350, referenceQuantity: 100, standardPortion: 80, slots: ["lunch", "dinner"], purchaseLot: 500, liked: true, expiresOn: "2027-03-01" };
+    expect((await send(ctx, ctx.alice, "PATCH", url, sheet)).statusCode).toBe(200);
+    expect(await get()).toMatchObject({ ...sheet, quantity: 500, minPortion: 40, maxPortion: 160 }); // limits follow the standard portion
+    // One field at a time, the rest is kept; null clears.
+    await send(ctx, ctx.alice, "PATCH", url, { kcal: 360 });
+    await send(ctx, ctx.alice, "PATCH", url, { slots: null, purchaseLot: null, expiresOn: null, minPortion: 20 });
+    const after = await get();
+    expect(after).toMatchObject({ kcal: 360, category: "starches", standardPortion: 80, minPortion: 20, maxPortion: 160, liked: true });
+    expect(after.slots).toBeUndefined();
+    expect(after.purchaseLot).toBeUndefined();
+    expect(after.expiresOn).toBeUndefined();
+    // Incoherent portions are refused, and nothing is half-written.
+    const bad = await send(ctx, ctx.alice, "PATCH", url, { minPortion: 500 });
+    expect(bad.statusCode).toBe(422);
+    expect((await get()).minPortion).toBe(20);
+    // Someone else's line stays out of reach.
+    expect((await send(ctx, ctx.bob, "PATCH", url, { kcal: 1 })).statusCode).toBe(404);
+  });
+
   it("A's data is invisible to B, and B cannot change or delete it", async () => {
     const ctx = await people();
     const { alice, bob } = ctx;

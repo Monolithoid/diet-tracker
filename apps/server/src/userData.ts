@@ -50,6 +50,7 @@ import {
   type StockSheetsMode,
   type StoredMeal,
   type StoredStockItem,
+  type PatchStock,
 } from "@diet/shared";
 import { tx, type DB } from "./db";
 import { HttpError } from "./service";
@@ -711,19 +712,42 @@ export class UserData {
     return this.listStock();
   }
 
-  /** Sets a quantity. 0 keeps the line ("épuisé"): a known article stays in the list; only `deleteStock` removes it. */
-  updateStock(id: string, patch: { quantity?: number | undefined; fresh?: boolean | undefined; expectedQuantity?: number | undefined }): StoredStockItem[] {
-    const quantity = patch.quantity === undefined ? null : round3(patch.quantity);
-    const fresh = patch.fresh === undefined ? null : Number(patch.fresh);
-    const expected = patch.expectedQuantity === undefined ? null : round3(patch.expectedQuantity);
-    // The check and the write are one statement: nothing can slip in between.
-    const r = this.db
-      .prepare("UPDATE stock_items SET quantity = COALESCE(?, quantity), fresh = COALESCE(?, fresh), updated_at = ? WHERE id = ? AND user_id = ? AND (? IS NULL OR quantity = ?)")
-      .run(quantity, fresh, this.now(), id, this.userId, expected, expected);
-    if (Number(r.changes) === 0) {
-      const exists = this.db.prepare("SELECT 1 FROM stock_items WHERE id = ? AND user_id = ?").get(id, this.userId);
-      throw new HttpError(exists ? 409 : 404, exists ? "stock_changed" : "item_not_found");
-    }
+  /**
+   * Changes a stock line: quantity (0 keeps the line, "épuisé"), conservation, best-before day, and the food sheet
+   * (category, calories, portions, moments, purchase lot, liked). One transaction. A line without a sheet needs
+   * the category and the calories in the same change to get one.
+   */
+  updateStock(id: string, patch: PatchStock): StoredStockItem[] {
+    tx(this.db, () => {
+      const row = this.db.prepare("SELECT * FROM stock_items WHERE id = ? AND user_id = ?").get(id, this.userId) as Row | undefined;
+      if (!row) throw new HttpError(404, "item_not_found");
+      // The check and the write meet in one transaction: nothing can slip in between.
+      if (patch.expectedQuantity !== undefined && round3(Number(row.quantity)) !== round3(patch.expectedQuantity)) throw new HttpError(409, "stock_changed");
+      const quantity = patch.quantity === undefined ? Number(row.quantity) : round3(patch.quantity);
+      const fresh = patch.fresh === undefined ? Number(row.fresh) : Number(patch.fresh);
+      const expiresOn = patch.expiresOn === undefined ? (typeof row.expires_on === "string" ? row.expires_on : null) : patch.expiresOn;
+      this.db.prepare("UPDATE stock_items SET quantity = ?, fresh = ?, expires_on = ?, updated_at = ? WHERE id = ? AND user_id = ?").run(quantity, fresh, expiresOn, this.now(), id, this.userId);
+      const sheetKeys = ["category", "kcal", "referenceQuantity", "standardPortion", "minPortion", "maxPortion", "slots", "purchaseLot", "liked"] as const;
+      if (sheetKeys.every((k) => patch[k] === undefined)) return;
+      const cur = this.listStock().find((i) => i.id === id)!;
+      const unit = cur.unit;
+      const category = patch.category ?? cur.category;
+      const kcal = patch.kcal ?? cur.kcal;
+      const referenceQuantity = patch.referenceQuantity ?? cur.referenceQuantity;
+      if (category === undefined || kcal === undefined || referenceQuantity === undefined) throw new HttpError(422, "sheet_incomplete");
+      // Portions: what is said, else what the sheet holds, else the usual ones. Changing the standard one alone moves the limits with it.
+      const standardGiven = patch.standardPortion !== undefined;
+      const limitsGiven = patch.minPortion !== undefined || patch.maxPortion !== undefined;
+      const base = cur.standardPortion !== undefined ? { standardPortion: cur.standardPortion, minPortion: cur.minPortion!, maxPortion: cur.maxPortion! } : defaultPortions(unit, referenceQuantity);
+      const moved = standardGiven && !limitsGiven ? defaultPortions(unit, patch.standardPortion!) : base;
+      const portions = { standardPortion: patch.standardPortion ?? moved.standardPortion, minPortion: patch.minPortion ?? moved.minPortion, maxPortion: patch.maxPortion ?? moved.maxPortion };
+      const slots = patch.slots === undefined ? cur.slots : (patch.slots ?? undefined);
+      const purchaseLot = patch.purchaseLot === undefined ? cur.purchaseLot : (patch.purchaseLot ?? undefined);
+      const write = { category, referenceQuantity, kcal, ...portions, ...(slots?.length ? { slots } : {}), ...(purchaseLot !== undefined ? { purchaseLot } : {}), liked: patch.liked ?? cur.liked ?? false };
+      const checked = foodSchema.safeParse({ ...write, name: cur.name, unit });
+      if (!checked.success) throw new HttpError(422, "invalid_sheet", fromZod(checked.error).map(formatIssue));
+      this.writeFood({ name: cur.name, quantity: cur.quantity, unit }, write, this.foodRow(normName(cur.name)));
+    });
     return this.listStock();
   }
 
