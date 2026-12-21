@@ -1,7 +1,7 @@
 /** Small line icons drawn with SVG elements (nothing is parsed from text). */
 const NS = "http://www.w3.org/2000/svg";
 
-export type IconName = "play" | "gear" | "trash" | "check" | "next" | "plus" | "meal" | "stock" | "cart" | "import" | "admin" | "format" | "lock";
+export type IconName = "play" | "gear" | "trash" | "check" | "next" | "die" | "plus" | "meal" | "stock" | "cart" | "import" | "admin" | "format" | "lock";
 
 const node = (tag: string, attrs: Record<string, string>) => {
   const n = document.createElementNS(NS, tag);
@@ -28,6 +28,13 @@ function shapes(name: IconName): Element[] {
       return [path("M5 12.5l4.5 4.5L19 7.5")];
     case "next":
       return [path("M4 12h11"), path("M11 7l5 5-5 5"), path("M20 6v12")];
+    case "die": {
+      // A board-game die, slightly tilted, as if just thrown.
+      const g = node("g", { transform: "rotate(-14 12 12)" });
+      g.append(node("rect", { x: "3.5", y: "3.5", width: "17", height: "17", rx: "3.5" }));
+      for (const [cx, cy] of [[8, 8], [16, 8], [8, 16], [16, 16]]) g.append(node("circle", { cx: String(cx), cy: String(cy), r: "1.45", fill: "currentColor", stroke: "none" }));
+      return [g];
+    }
     case "plus":
       return [path("M12 5v14"), path("M5 12h14")];
     case "meal":
