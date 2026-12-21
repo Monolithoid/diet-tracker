@@ -19,6 +19,7 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
   let index = 0;
   let eaten: string | null = null; // name of the meal just validated: shown as finished instead of a new proposal
   let liked = new Set<string>(); // composed meals liked in this view: the button turns into a mark
+  let before = new Map<Proposal, Proposal>(); // a proposal made by a replacement -> the one it replaced (undo, one step at a time)
   const card = el("div", { class: "suggest" });
   const message = el("div", { role: "status" });
 
@@ -31,6 +32,7 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
       if (n !== seq) return;
       data = r;
       proposals = r.proposals;
+      before = new Map();
       index = 0;
       eaten = r.eaten ?? null; // noted from another session (or this one): shown as done
       if (!keepOnError) message.replaceChildren();
@@ -92,6 +94,8 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
         }
         const select = el("select", { ariaLabel: `Remplacer ${i.name} par` }, ...names.map((n) => el("option", { value: n }, n)));
         const go = el("button", { type: "button" }, "Remplacer");
+        const cancel = el("button", { type: "button", class: "ghost" }, "Annuler");
+        cancel.onclick = () => options.replaceChildren();
         go.onclick = async () => {
           go.disabled = true;
           try {
@@ -99,6 +103,7 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
             const where = proposals.indexOf(p);
             if (at !== seq || where < 0) return;
             if (r.proposal) {
+              before.set(r.proposal, p);
               proposals[where] = r.proposal;
               render();
             } else options.replaceChildren(el("small", { class: "note" }, "Ce remplacement ne tient pas dans le budget."));
@@ -107,7 +112,7 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
             message.replaceChildren(el("p", { class: "status bad" }, errorText(e)));
           }
         };
-        options.replaceChildren(select, go);
+        options.replaceChildren(select, go, cancel);
       } catch (e) {
         message.replaceChildren(el("p", { class: "status bad" }, errorText(e)));
       } finally {
@@ -161,6 +166,19 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
       render();
     };
     const key = p.items.map((i) => `${i.name}:${i.quantity}`).join("|");
+    const original = before.get(p);
+    const undo = original
+      ? (() => {
+          const b = el("button", { type: "button", class: "ghost" }, "Annuler le remplacement");
+          b.onclick = () => {
+            proposals[index] = original;
+            before.delete(p);
+            message.replaceChildren();
+            render();
+          };
+          return b;
+        })()
+      : null;
     const like =
       p.kind === "liked" || liked.has(key)
         ? el("span", { class: "note" }, "♥ recette aimée")
@@ -192,7 +210,7 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
         el("ul", {}, ...p.items.map((i) => ingredientRow(p, i))),
         p.urgent.length ? el("p", { class: "note" }, `À utiliser d'abord : ${p.urgent.join(", ")}.`) : null,
       ),
-      el("p", { class: "actions" }, done, other),
+      el("p", { class: "actions" }, done, other, undo),
       el("p", { class: "note" }, `${index + 1} / ${proposals.length}`),
     );
   }
