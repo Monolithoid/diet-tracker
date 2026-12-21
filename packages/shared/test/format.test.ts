@@ -7,6 +7,7 @@ import {
   exampleMealsMarkdown,
   exampleStock,
   exampleStockMarkdown,
+  exampleStock2Markdown,
   formatIssue,
   humanPath,
   mealsJsonSchema,
@@ -14,6 +15,8 @@ import {
   parseMeals,
   parseStock,
   stockJsonSchema,
+  stock2JsonSchema,
+  defaultPortions,
   toJson,
   toMarkdown,
   type FormatIssue,
@@ -253,12 +256,12 @@ describe("humanPath", () => {
 describe("published documentation", () => {
   it("contains the examples, so the tests of the examples are tests of the page", () => {
     expect(FORMAT_SPEC_MD).toContain(toJson(exampleMeals));
-    expect(FORMAT_SPEC_MD).toContain(exampleStockMarkdown.trimEnd());
+    expect(FORMAT_SPEC_MD).toContain(exampleStock2Markdown.trimEnd());
   });
 
   it("every JSON and Markdown block of the spec parses", () => {
     const blocks = [...FORMAT_SPEC_MD.matchAll(/```(json|markdown)\n([\s\S]*?)\n```/g)];
-    expect(blocks.length).toBe(4);
+    expect(blocks.length).toBe(5);
     for (const [, , body] of blocks) expect(parseImport(body!).ok).toBe(true);
   });
 
@@ -268,7 +271,7 @@ describe("published documentation", () => {
   });
 
   it("publishes strict JSON Schemas", () => {
-    for (const s of [mealsJsonSchema, stockJsonSchema]) {
+    for (const s of [mealsJsonSchema, stockJsonSchema, stock2JsonSchema]) {
       expect(s.type).toBe("object");
       expect(s.additionalProperties).toBe(false);
     }
@@ -297,13 +300,63 @@ describe("breakfast", () => {
 });
 
 describe("fresh mark in a Markdown stock", () => {
-  it("reads and writes it, and leaves other names alone", () => {
-    const r = parseStock("# Stock\n\n- 200 g poulet | frais\n- 1 g sel | Longue conservation\n- 1 g thé | vert");
+  it("reads and writes it; an unknown mark after `|` is refused", () => {
+    const r = parseStock("# Stock\n\n- 200 g poulet | frais\n- 1 g sel | Longue conservation");
     expect(r.ok && r.value.items).toEqual([
       { name: "poulet", quantity: 200, unit: "g", fresh: true },
       { name: "sel", quantity: 1, unit: "g", fresh: false },
-      { name: "thé | vert", quantity: 1, unit: "g" },
     ]);
+    expect(r.ok && r.value.format).toBe("diet-tracker/stock@1");
+    expect(texts(parseStock("# Stock\n- 1 g thé | vert"))[0]).toMatch(/^ligne 2 : « vert » non reconnu après le nom/);
     expect(r.ok && toMarkdown(r.value)).toContain("- 200 g poulet | frais\n- 1 g sel\n");
+  });
+});
+
+describe("stock@2", () => {
+  const line = "- 300 g brocoli | légumes | 34 kcal/100 g | repas 150 (100-250) | achat par 500 | frais | péremption 2026-12-28";
+  it("reads the marks of a line in any order", () => {
+    const r = parseStock(`# Stock\n\n${line}\n- 6 pièce œuf | protéines | 70 kcal/pièce | moments midi, petit-déjeuner | aimé`);
+    expect(r.ok && r.value.format).toBe("diet-tracker/stock@2");
+    expect(r.ok && r.value.items).toEqual([
+      { name: "brocoli", quantity: 300, unit: "g", category: "vegetables", kcal: 34, referenceQuantity: 100, standardPortion: 150, minPortion: 100, maxPortion: 250, purchaseLot: 500, fresh: true, expiresOn: "2026-12-28" },
+      { name: "œuf", quantity: 6, unit: "piece", category: "proteins", kcal: 70, referenceQuantity: 1, slots: ["breakfast", "lunch"], liked: true },
+    ]);
+    const shuffled = parseStock("# Stock\n- 300 g brocoli | péremption 2026-12-28 | frais | 34 kcal/100 g | légumes");
+    expect(shuffled.ok && shuffled.value.items[0]).toMatchObject({ category: "vegetables", kcal: 34, fresh: true, expiresOn: "2026-12-28" });
+  });
+  it("round-trips Markdown <-> JSON", () => {
+    const r = parseStock(`# Stock\n\n${line}\n`);
+    if (!r.ok) throw new Error("should parse");
+    expect(toMarkdown(r.value)).toContain(line);
+    const back = parseImport(toJson(r.value));
+    expect(back.ok && back.value.kind === "stock" && back.value.doc).toEqual(r.value);
+    const again = parseImport(toMarkdown(r.value));
+    expect(again.ok && again.value.kind === "stock" && again.value.doc).toEqual(r.value);
+  });
+  it("accepts JSON stock@2 and still accepts stock@1", () => {
+    const v2 = { format: "diet-tracker/stock@2", items: [{ name: "riz", quantity: 1, unit: "g", category: "starches", kcal: 350, referenceQuantity: 100 }] };
+    expect(parseStock(JSON.stringify(v2)).ok).toBe(true);
+    expect(parseStock(JSON.stringify({ format: "diet-tracker/stock@1", items: [{ name: "riz", quantity: 1, unit: "g" }] })).ok).toBe(true);
+  });
+  it("says what is wrong, with the line", () => {
+    const t = (md: string) => texts(parseStock(md))[0];
+    expect(t("# Stock\n- 1 g riz | féculents | féculents")).toMatch(/^ligne 2 : « catégorie » est indiqué deux fois/);
+    expect(t("# Stock\n- 1 g riz | 350 kcal/100 ml")).toMatch(/^ligne 2 : les calories sont données pour des ml/);
+    expect(t("# Stock\n- 1 g riz | péremption 2026-02-30")).toMatch(/^ligne 2 : péremption « 2026-02-30 » invalide/);
+    expect(t("# Stock\n- 1 g riz | repas 100 (150-200)")).toMatch(/^ligne 2 : .*minimale ≤ standard ≤ maximale/);
+    expect(t("# Stock\n- 1 g riz | moments goûter")).toMatch(/moment « goûter » inconnu/);
+    expect(t("# Stock\n- 1 g riz | bio")).toMatch(/« bio » non reconnu après le nom/);
+  });
+  it("refuses kcal without reference and bad JSON fields", () => {
+    const item = (extra: object) => JSON.stringify({ format: "diet-tracker/stock@2", items: [{ name: "riz", quantity: 1, unit: "g", ...extra }] });
+    expect(parseStock(item({ kcal: 350 })).ok).toBe(false);
+    expect(parseStock(item({ minPortion: 1, maxPortion: 2 })).ok).toBe(false);
+    expect(parseStock(item({ category: "sweets" })).ok).toBe(false);
+    expect(parseStock(item({ expiresOn: "demain" })).ok).toBe(false);
+    expect(parseStock(item({ stock: 1 })).ok).toBe(false);
+  });
+  it("derives default portions", () => {
+    expect(defaultPortions("g", 100)).toEqual({ standardPortion: 100, minPortion: 50, maxPortion: 200 });
+    expect(defaultPortions("piece", 2)).toEqual({ standardPortion: 2, minPortion: 1, maxPortion: 4 });
   });
 });

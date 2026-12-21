@@ -13,7 +13,7 @@ describe("database", () => {
     a.close();
     const b = openDb(path);
     expect(b.prepare("SELECT email FROM users").all()).toEqual([{ email: "a@example.test" }]);
-    expect(b.prepare("PRAGMA user_version").get()).toEqual({ user_version: 10 }); // all migrations, once
+    expect(b.prepare("PRAGMA user_version").get()).toEqual({ user_version: 11 }); // all migrations, once
     b.close();
   });
 
@@ -57,6 +57,25 @@ describe("database", () => {
       expect(own, `${t} must have user_id REFERENCES users(id)`).toBeTruthy();
       expect(own!.on_delete, `${t}.user_id must be ON DELETE CASCADE`).toBe("CASCADE");
     }
+  });
+});
+
+describe("migration 11 (food sheets)", () => {
+  it("keeps the stock of version 10 and links nothing until a sheet exists", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "diet-db-")), "diet.db");
+    const old = openDb(path, 10);
+    old.prepare("INSERT INTO users (id, email, created_at) VALUES ('u1', 'a@example.test', 1)").run();
+    old.prepare("INSERT INTO stock_items (id, user_id, name, name_key, quantity, unit, fresh, updated_at) VALUES ('s1', 'u1', 'Riz', 'riz', 500, 'g', 1, 1)").run();
+    old.close();
+    const now = openDb(path);
+    expect(now.prepare("SELECT name, quantity, fresh, food_id, expires_on FROM stock_items").all()).toEqual([{ name: "Riz", quantity: 500, fresh: 1, food_id: null, expires_on: null }]);
+    expect(now.prepare("SELECT COUNT(*) AS n FROM foods").get()).toEqual({ n: 0 });
+    now.prepare("INSERT INTO foods (id, user_id, name, name_key, category, unit, reference_quantity, kcal, standard_portion, min_portion, max_portion, updated_at) VALUES ('f1', 'u1', 'Riz', 'riz', 'starches', 'g', 100, 350, 80, 40, 120, 1)").run();
+    now.prepare("UPDATE stock_items SET food_id = 'f1'").run();
+    now.prepare("DELETE FROM foods").run(); // a sheet removed never removes the stock line
+    expect(now.prepare("SELECT food_id FROM stock_items").get()).toEqual({ food_id: null });
+    expect(() => now.prepare("INSERT INTO foods (id, user_id, name, name_key, category, unit, reference_quantity, kcal, standard_portion, min_portion, max_portion, updated_at) VALUES ('f2', 'u1', 'x', 'x', 'sweets', 'g', 1, 1, 1, 1, 1, 1)").run()).toThrow();
+    now.close();
   });
 });
 

@@ -1,4 +1,4 @@
-import { MEALS_FORMAT, type Missing, STOCK_FORMAT, toJson, toMarkdown, type Ingredient, type StoredMeal, type StoredStockItem } from "@diet/shared";
+import { MEALS_FORMAT, type Missing, STOCK_FORMAT, STOCK2_FORMAT, type StockItem2, toJson, toMarkdown, type Ingredient, type StoredMeal, type StoredStockItem } from "@diet/shared";
 import { ApiError } from "./api";
 import { el } from "./dom";
 
@@ -37,12 +37,19 @@ export async function copy(text: string, button: HTMLButtonElement) {
   setTimeout(() => (button.textContent = label), 1500);
 }
 
+/** Stock as a document: `stock@2` when some line has a sheet or a date, else the plain `stock@1`. */
+function stockDoc(items: StoredStockItem[]) {
+  const clean = items.map(({ id: _id, ...line }) => line) as StockItem2[];
+  const plain = clean.every((l) => Object.keys(l).every((k) => ["name", "quantity", "unit", "fresh"].includes(k)));
+  return plain ? ({ format: STOCK_FORMAT, items: clean } as const) : ({ format: STOCK2_FORMAT, items: clean } as const);
+}
+
 /** "Copy as JSON / Markdown" buttons: what to give back to the AI assistant (used-up articles are left out: the format has no zero). */
 export function copyButtons(what: "meals" | "stock", get: () => StoredMeal[] | StoredStockItem[]): HTMLElement {
   const doc = () =>
     what === "meals"
       ? ({ format: MEALS_FORMAT, meals: (get() as StoredMeal[]).map(({ name, slots, ingredients }) => ({ name, slots, ingredients })) } as const)
-      : ({ format: STOCK_FORMAT, items: (get() as StoredStockItem[]).filter((i) => i.quantity > 0).map(({ name, quantity, unit, fresh }) => ({ name, quantity, unit, ...(fresh ? { fresh } : {}) })) } as const);
+      : stockDoc((get() as StoredStockItem[]).filter((i) => i.quantity > 0));
   const label = what === "meals" ? "mes repas" : "mon stock";
   const json = el("button", { type: "button", class: "ghost" }, `Copier ${label} en JSON`);
   const md = el("button", { type: "button", class: "ghost" }, `Copier ${label} en Markdown`);

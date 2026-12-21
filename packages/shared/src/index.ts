@@ -7,3 +7,4 @@ export * from "./planner";
 export * from "./points";
 export * from "./structures";
 export * from "./settings";
+export * from "./stock2";
