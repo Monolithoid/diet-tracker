@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ingredientSchema, mealSchema, SLOTS, stockItemSchema, UNITS, type Slot, type Unit } from "./core";
-import { isDay, isPlanDay, isRangeValid } from "./planner";
+import { isDay, isPlanDay, isRangeValid, type PlanRange } from "./planner";
+import type { CategoryPurchase, Proposed, Remaining } from "./purchase";
 import { stockItem2Schema } from "./stock2";
 import type { Settings } from "./settings";
 import type { Category } from "./points";
@@ -104,25 +105,32 @@ export interface StockImportResult {
 // ---- Suggestion and "done" ----
 
 const daySchema = z.string().refine(isDay, "date invalide");
-export const suggestionQuerySchema = z.strictObject({ slot: z.enum(SLOTS), day: daySchema, pick: z.string().min(1).max(64).optional() });
 export const doneBodySchema = z.strictObject({ slot: z.enum(SLOTS), day: daySchema });
 
-// ---- Plan and shopping ----
+// ---- Shopping ----
 
 const planDaySchema = z.string().refine(isPlanDay, "date invalide");
-const mealPointSchema = z.strictObject({ day: planDaySchema, slot: z.enum(SLOTS) });
+/** A meal in time; also "now" as the browser sees it. */
+export const mealPointSchema = z.strictObject({ day: planDaySchema, slot: z.enum(SLOTS) });
 /** From the first meal to the last one: one meal up to a sliding week (21 meals), in time order. */
 export const planRangeSchema = z.strictObject({ start: mealPointSchema, end: mealPointSchema }).refine(isRangeValid, "de 1 à 21 repas, dans l'ordre");
-export const generatePlanBodySchema = z.strictObject({ from: planDaySchema });
-export const planSlotParamsSchema = z.strictObject({ day: planDaySchema, slot: z.enum(SLOTS) });
-/** `from` is today (browser time): days before it are dropped. */
-export const planPutBodySchema = z.strictObject({ mealId: z.string().min(1).max(64), from: planDaySchema });
 export const shoppingCheckBodySchema = z.strictObject({ name: z.string().min(1).max(100), unit: z.enum(UNITS), checked: z.boolean() });
-export const buyBodySchema = z.strictObject({});
 
+export interface ShoppingCategory extends Omit<CategoryPurchase, "proposed"> {
+  proposed: (Proposed & { checked: boolean })[];
+}
+export interface ShoppingResponse {
+  range: PlanRange | null;
+  /** Meals of the range still to eat, per slot. */
+  remaining: Remaining;
+  /** Only the categories the remaining meals ask something of. */
+  categories: ShoppingCategory[];
+  /** Stock lines without a food sheet: they count for nothing. */
+  withoutSheet: number;
+}
 export interface BuyResponse {
   bought: number;
-  /** Ticked lines that could not be added (another unit in stock, or a total past the limit). */
+  /** Ticked foods that could not be added (a total past the limit). */
   skipped: { name: string; reason: string }[];
 }
 

@@ -85,10 +85,8 @@ td input[type=number] { width: 7rem; margin: 0; }
 .suggest h2, h2 { margin-top: 0; }
 .lack-list { padding-left: 1.2rem; }
 
-.plan-done { color: var(--acc); font-weight: 700; }
-.shopping, .covered { list-style: none; padding: 0; }
-.covered li { color: var(--mute); }
-.shopping li, .covered li { padding: .35rem 0; border-bottom: 1px solid var(--line); }
+.shopping { list-style: none; padding: 0; }
+.shopping li { padding: .35rem 0; border-bottom: 1px solid var(--line); }
 .shopping label { display: flex; gap: .5rem; align-items: center; cursor: pointer; }
 .shopping input[type=checkbox] { width: 1.3rem; height: 1.3rem; margin: 0; }
 .period { margin: 1.5rem 0 .5rem; border-bottom: 1px solid var(--line); padding-bottom: .25rem; }
@@ -123,17 +121,6 @@ td input[type=number] { width: 7rem; margin: 0; }
 .dual input::-moz-range-track { background: none; }
 .dual input::-webkit-slider-thumb { -webkit-appearance: none; pointer-events: auto; width: 22px; height: 22px; margin-top: 5px; border-radius: 50%; background: var(--acc); border: 3px solid var(--bg); box-shadow: 0 0 0 1px var(--acc); cursor: grab; }
 .dual input::-moz-range-thumb { pointer-events: auto; width: 16px; height: 16px; border-radius: 50%; background: var(--acc); border: 3px solid var(--bg); box-shadow: 0 0 0 1px var(--acc); cursor: grab; }
-.plan-table { width: 100%; }
-.plan-table table { width: 100%; table-layout: fixed; border-collapse: collapse; }
-.plan-table th, .plan-table td { border: 1px solid var(--line); padding: .2rem .15rem; vertical-align: top; text-align: center; font-size: clamp(.62rem, 2.2vw, .85rem); line-height: 1.2; overflow-wrap: anywhere; hyphens: auto; }
-.plan-table thead th { text-transform: capitalize; font-weight: 600; }
-.plan-table th.today { color: var(--bg); background: var(--acc); }
-.plan-table tbody th { width: clamp(2.2rem, 9vw, 4rem); color: var(--mute); font-weight: 600; }
-.plan-table td.pick { position: relative; cursor: pointer; background: var(--card); }
-.plan-table td.pick:hover, .plan-table td.pick:focus-within { outline: 2px solid var(--acc); outline-offset: -2px; }
-.plan-table td.pick select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
-.plan-table td.done { color: var(--mute); }
-.plan-table td.out { color: var(--line); background: repeating-linear-gradient(45deg, transparent 0 6px, #1d1d1a 6px 12px); }
 .cell-text { display: block; min-height: 2.4em; }
 
 /* Icon buttons */
