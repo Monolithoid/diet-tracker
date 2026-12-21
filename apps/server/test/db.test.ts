@@ -90,6 +90,9 @@ describe("migration 12 (settings, exact meals, origin)", () => {
     const now = openDb(path);
     expect(now.prepare("SELECT origin FROM meals").all()).toEqual([{ origin: "legacy" }]);
     expect(now.prepare("SELECT COUNT(*) AS n FROM user_settings").get()).toEqual({ n: 0 });
+    now.prepare("INSERT INTO meal_ingredients (user_id, meal_id, position, name, name_key, quantity, unit, points, category) VALUES ('u1', 'm1', 0, 'riz', 'riz', 80, 'g', 5.6, 'starches')").run();
+    now.prepare("INSERT INTO meal_ingredients (user_id, meal_id, position, name, name_key, quantity, unit) VALUES ('u1', 'm1', 1, 'sel', 'sel', 1, 'g')").run();
+    expect(now.prepare("SELECT points, category FROM meal_ingredients ORDER BY position").all()).toEqual([{ points: 5.6, category: "starches" }, { points: null, category: null }]);
     now.prepare("INSERT INTO meal_log_items (user_id, log_id, position, name, name_key, category, quantity, unit, points) VALUES ('u1', 'l1', 0, 'riz', 'riz', 'starches', 80, 'g', 5.6)").run();
     expect(() => now.prepare("UPDATE meals SET origin = 'generated'").run()).toThrow();
     now.prepare("DELETE FROM meal_log").run(); // the exact meal follows its journal line

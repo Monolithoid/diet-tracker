@@ -77,6 +77,9 @@ describe("# Réglages", () => {
     const t = (m: string) => texts(parseSettings(m)).join("\n");
     expect(t("# Réglages\n- Budget goûter : 3")).toMatch(/^ligne 2 : réglage « Budget goûter » inconnu/);
     expect(t("# Réglages\n- Tolérance : beaucoup")).toMatch(/^ligne 2 : valeur « beaucoup » invalide/);
+    expect(t("# Réglages\n- Budget déjeuner : 12 %")).toMatch(/^ligne 2 : valeur « 12 % » invalide : un nombre, seul ou suivi de « points »/);
+    expect(t("# Réglages\n- Tolérance : 10 points")).toMatch(/suivi de « % »/);
+    expect(t("# Réglages\n- Aliments par répartition : 3 points")).toMatch(/sans unité/);
     expect(t("# Réglages\n- Tolérance : 5\n- Tolérance : 6")).toMatch(/^ligne 3 : « Tolérance » est déjà indiqué/);
     expect(t("# Réglages\n- Aliments par répartition : 5")).toMatch(/^ligne 2 : .*au plus 4/);
     expect(t("# Réglages\n- Budget déjeuner : 0")).toMatch(/^ligne 2 : /);

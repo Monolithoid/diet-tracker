@@ -123,8 +123,13 @@ export function parseSettingsMarkdown(lines: string[], from: number, lineOffset:
     if (!m) { issues.push({ path: at(i), message: SETTING_HELP }); continue; }
     const path = SETTING_KEYS[normWord(m[1]!)];
     if (!path) { issues.push({ path: at(i), message: `réglage « ${m[1]} » inconnu (${SETTING_HELP})` }); continue; }
-    const v = /^(\d+(?:[.,]\d+)?)\s*(?:points?|pts|%)?$/i.exec(m[2]!.trim());
-    if (!v) { issues.push({ path: at(i), message: `valeur « ${m[2]} » invalide : un nombre (ex. 12, 12 points ou 10 %)` }); continue; }
+    const v = /^(\d+(?:[.,]\d+)?)\s*(points?|pts|%)?$/i.exec(m[2]!.trim());
+    const unit = v?.[2] ? (v[2] === "%" ? "%" : "points") : "";
+    const allowed = path.startsWith("budgets.") ? "points" : path === "tolerance" ? "%" : "";
+    if (!v || (unit && unit !== allowed)) {
+      issues.push({ path: at(i), message: `valeur « ${m[2]} » invalide : un nombre${allowed ? `, seul ou suivi de « ${allowed} »` : " sans unité"} (ex. ${path.startsWith("budgets.") ? "12 ou 12 points" : path === "tolerance" ? "10 ou 10 %" : "3"})` });
+      continue;
+    }
     if (seen.has(path)) { issues.push({ path: at(i), message: `« ${m[1]} » est déjà indiqué plus haut` }); continue; }
     seen.add(path);
     lineOf.set(path, i + 1 + lineOffset);

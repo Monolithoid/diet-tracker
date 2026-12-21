@@ -202,6 +202,9 @@ CREATE TABLE meal_log_items (
 CREATE INDEX meal_log_items_log ON meal_log_items(log_id);
 CREATE INDEX meal_log_items_user ON meal_log_items(user_id, name_key);
 ALTER TABLE meals ADD COLUMN origin TEXT NOT NULL DEFAULT 'legacy' CHECK (origin IN ('legacy', 'liked'));
+-- A liked generated meal keeps its quantities and its points as they were (frozen): old rows have neither.
+ALTER TABLE meal_ingredients ADD COLUMN points REAL;
+ALTER TABLE meal_ingredients ADD COLUMN category TEXT CHECK (category IS NULL OR category IN ('vegetables','starches','proteins','fruits','fats','drinks','supplements'));
 `,
 ];
 
