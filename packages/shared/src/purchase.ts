@@ -84,7 +84,7 @@ export function categoryNeed(structures: Structures, budgets: Budgets, remaining
 export function categoryStock(foods: PurchaseFood[], category: Category, today: string): number {
   return foods
     .filter((f) => f.category === category && f.quantity > 0 && (f.expiresOn === undefined || f.expiresOn >= today))
-    .sort((a, b) => cmp(normName(a.name), normName(b.name))) // a fixed order: the sum must not depend on the input order
+    .sort((a, b) => cmp(normName(a.name), normName(b.name)) || cmp(a.name, b.name) || a.quantity - b.quantity || cmp(a.expiresOn ?? "9999", b.expiresOn ?? "9999")) // a fixed order: the sum must not depend on the input order
     .reduce((s, f) => s + pointsFor(f, f.quantity), 0);
 }
 
@@ -93,24 +93,36 @@ export function lotQuantity(food: PurchaseFood, target: number): number {
   const raw = quantityFor(food, target);
   if (raw <= EPS) return 0;
   const step = food.purchaseLot ?? 1;
-  return Math.ceil(raw / step - 1e-9) * step;
+  const units = raw / step;
+  return Math.ceil(units - Math.max(1e-9, units * 1e-12)) * step;
 }
 
 /** Order the foods are tried in: liked, then eaten most often, then alphabetical. Foods without calories cannot cover points. */
 function inOrder(foods: PurchaseFood[], category: Category, history: Record<string, number>): PurchaseFood[] {
-  return foods
+  const sorted = foods
     .filter((f) => f.category === category && f.kcal > 0)
-    .sort((a, b) => Number(!!b.liked) - Number(!!a.liked) || (history[normName(b.name)] ?? 0) - (history[normName(a.name)] ?? 0) || cmp(normName(a.name), normName(b.name)));
+    .sort(
+      (a, b) =>
+        Number(!!b.liked) - Number(!!a.liked) ||
+        (history[normName(b.name)] ?? 0) - (history[normName(a.name)] ?? 0) ||
+        cmp(normName(a.name), normName(b.name)) ||
+        cmp(a.name, b.name) ||
+        cmp(a.expiresOn ?? "9999", b.expiresOn ?? "9999") ||
+        a.quantity - b.quantity,
+    );
+  // One food per normalised name (the stock has one line each; if two ever come in, the first in this order is the one used).
+  return sorted.filter((f, i) => i === 0 || normName(f.name) !== normName(sorted[i - 1]!.name));
 }
 
-function spread(ctx: PurchaseContext, category: Category, toBuy: number, need: number): { proposed: Proposed[]; bought: number } {
+function spread(ctx: PurchaseContext, category: Category, toBuy: number): { proposed: Proposed[]; bought: number } {
   const foods = inOrder(ctx.foods, category, ctx.history ?? {});
   const slots = Math.min(ctx.foodsPerSplit, foods.length);
   const proposed: Proposed[] = [];
   const used = new Set<string>();
   let left = toBuy;
-  // Stop when the rest is inside the tolerance of the need: a whole extra lot for a crumb is not worth it.
-  const done = () => left <= EPS || left <= (need * ctx.tolerance) / 100 - EPS;
+  // Stop when nothing is left, or, once a first food is proposed, when what is left is inside the tolerance of what was to
+  // buy: a whole extra lot for a crumb is not worth it. Something to buy always gets at least one food.
+  const done = () => left <= EPS || (proposed.length > 0 && left <= (toBuy * ctx.tolerance) / 100 - EPS);
   for (let i = 0; i < slots && !done(); i++) {
     const rest = foods.filter((f) => !used.has(normName(f.name)));
     if (!rest.length) break;
@@ -138,7 +150,7 @@ export function planPurchase(ctx: PurchaseContext): CategoryPurchase[] {
     if (need <= EPS) continue;
     const stock = categoryStock(ctx.foods, category, ctx.today);
     const toBuy = Math.max(0, need - stock);
-    const { proposed, bought } = toBuy > EPS ? spread(ctx, category, toBuy, need) : { proposed: [], bought: 0 };
+    const { proposed, bought } = toBuy > EPS ? spread(ctx, category, toBuy) : { proposed: [], bought: 0 };
     out.push({
       category,
       need: round2(need),

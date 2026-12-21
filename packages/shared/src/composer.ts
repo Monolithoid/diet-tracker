@@ -1,5 +1,6 @@
 import type { Slot, Unit } from "./core";
 import { normName } from "./format";
+import { daysBetween, isDay } from "./planner";
 import { CATEGORIES, pointsFor, type Category } from "./points";
 import type { Structure } from "./structures";
 
@@ -96,20 +97,33 @@ function usable(ctx: ComposeContext): Usable[] {
     const hi = piece ? Math.floor(Math.min(food.maxPortion, food.quantity) + EPS) : Math.min(food.maxPortion, food.quantity);
     const lo = piece ? Math.ceil(food.minPortion - EPS) : food.minPortion;
     if (lo > hi + EPS || hi <= 0) continue;
-    out.push({ food, key: normName(food.name), lo: Math.max(lo, piece ? 1 : 0), hi });
+    // A portion is at least one gram, millilitre or piece: never a food at zero.
+    if (Math.max(lo, 1) > hi + EPS) continue;
+    out.push({ food, key: normName(food.name), lo: Math.max(lo, 1), hi });
   }
-  return out;
+  // The stock holds one line per normalised name; if two ever come in, the first in a fixed order is the one used.
+  out.sort((a, b) => cmp(a.key, b.key) || cmp(a.food.name, b.food.name) || cmp(a.food.expiresOn ?? "9999", b.food.expiresOn ?? "9999") || b.food.quantity - a.food.quantity);
+  return out.filter((u, i) => i === 0 || u.key !== out[i - 1]!.key);
 }
 
-/** Priority: dated first (nearest day), then fresh, then the rest; within a tier, eaten long ago, liked, then name. */
+/** A date this close makes a food urgent whether or not it is marked fresh. */
+export const SOON_DAYS = 7;
+
+/**
+ * Priority: date within a week (nearest first), then fresh, then the rest; within a tier, the nearest date, eaten long
+ * ago, liked, then name (the raw name, quantity and date break the last ties: the order never depends on the input).
+ */
 function byPriority(ctx: ComposeContext) {
-  const tier = (f: ComposerFood) => (f.expiresOn !== undefined ? 0 : f.fresh ? 1 : 2);
+  const soon = (f: ComposerFood) => f.expiresOn !== undefined && isDay(f.expiresOn) && isDay(ctx.today) && daysBetween(ctx.today, f.expiresOn) <= SOON_DAYS;
+  const tier = (f: ComposerFood) => (soon(f) ? 0 : f.fresh ? 1 : 2);
   return (a: Usable, b: Usable): number =>
     tier(a.food) - tier(b.food) ||
-    (tier(a.food) === 0 ? cmp(a.food.expiresOn!, b.food.expiresOn!) : 0) ||
+    cmp(a.food.expiresOn ?? "9999", b.food.expiresOn ?? "9999") ||
     cmp(ctx.lastUsed?.[a.key] ?? "", ctx.lastUsed?.[b.key] ?? "") ||
     Number(!!b.food.liked) - Number(!!a.food.liked) ||
-    cmp(a.key, b.key);
+    cmp(a.key, b.key) ||
+    cmp(a.food.name, b.food.name) ||
+    a.food.quantity - b.food.quantity;
 }
 
 /** The first `n` subsets of size `k` of 0..len-1, in lexicographic order. */
@@ -164,10 +178,30 @@ function balance(chosen: Usable[], budget: number, tolerance: number): Compositi
   move(isPiece);
   for (let i = 0; i < n; i++) if (!isPiece(i)) q[i] = Math.min(chosen[i]!.hi, Math.max(chosen[i]!.lo, Math.round(q[i]!)));
 
-  const sum = total();
   const lo = budget * (1 - tolerance / 100);
   const hi = budget * (1 + tolerance / 100);
-  if (sum < lo - EPS || sum > hi + EPS) return null;
+  const outside = () => total() < lo - EPS || total() > hi + EPS;
+  // Rounding each piece alone can leave the total just outside (2.5 + 2.5 became 3 + 3): move one unit at a time, the
+  // step that gets closest to the budget, while it helps.
+  for (let guard = 0; outside() && guard < 4 * n; guard++) {
+    const gap = Math.abs(total() - budget);
+    let best = -1;
+    let bestGap = gap - EPS;
+    let bestStep = 0;
+    for (let i = 0; i < n; i++) {
+      if (!isPiece(i)) continue;
+      for (const step of [-1, 1]) {
+        const v = q[i]! + step;
+        if (v < chosen[i]!.lo - EPS || v > chosen[i]!.hi + EPS) continue;
+        const g = Math.abs(total() - pts(i) + pts(i, v) - budget);
+        if (g < bestGap) { best = i; bestGap = g; bestStep = step; }
+      }
+    }
+    if (best < 0) break;
+    q[best] = q[best]! + bestStep;
+  }
+  const sum = total();
+  if (outside()) return null;
   const items = chosen
     .map((u, i): ComposedItem => ({ name: u.food.name, category: u.food.category, unit: u.food.unit, quantity: q[i]!, points: round2(pts(i)) }))
     .sort((a, b) => CATEGORIES.indexOf(a.category) - CATEGORIES.indexOf(b.category) || cmp(normName(a.name), normName(b.name)));

@@ -73,6 +73,11 @@ describe("spreading over foods", () => {
     const r = get(planPurchase(ctx([food("a", { liked: true, purchaseLot: 150 }), food("b"), food("c")])), "starches");
     expect(r.proposed.map((p) => p.name)).toEqual(["a"]);
   });
+  it("a very large quantity does not gain an extra lot to float error", () => {
+    const piece = food("x", { unit: "piece", kcal: 50, referenceQuantity: 1 }); // 1 point per piece
+    expect(lotQuantity(piece, 3e9)).toBe(3e9);
+    expect(lotQuantity({ ...piece, purchaseLot: 1000 }, 3e9)).toBe(3e9);
+  });
   it("skips a food whose lot overshoots what is left by more than the tolerance, and takes the smallest overshoot when none fits", () => {
     const s: Structures = { breakfast: structures.breakfast, meal: [{ category: "starches", min: 1, max: 1, share: 100 }] };
     const big = food("big", { liked: true, purchaseLot: 10000 });
@@ -80,6 +85,19 @@ describe("spreading over foods", () => {
     expect(r.proposed.map((p) => p.name)).toEqual(["small"]);
     const none = get(planPurchase(ctx([big, food("huge", { purchaseLot: 50000 })], { structures: s })), "starches");
     expect(none.proposed.map((p) => p.name)).toEqual(["big"]); // the smaller overshoot, and nothing more after it
+  });
+  it("always proposes something when there is something to buy and a food is known", () => {
+    // need 12, stock 11: the rest (1 point) is inside the tolerance of the need, yet something must be bought
+    const s: Structures = { breakfast: structures.breakfast, meal: [{ category: "starches", min: 1, max: 1, share: 100 }] };
+    const r = get(planPurchase(ctx([food("a", { quantity: 550 }), food("b")], { structures: s, tolerance: 10 })), "starches");
+    expect(r).toMatchObject({ need: 12, stock: 11, toBuy: 1, unknown: false });
+    expect(r.proposed.length).toBeGreaterThan(0);
+    expect(r.bought).toBeGreaterThanOrEqual(1);
+  });
+  it("does not depend on the order when two lines have the same name", () => {
+    const a = food("Riz", { purchaseLot: 1000, quantity: 0 });
+    const b = food("riz", { quantity: 0 });
+    expect(planPurchase(ctx([a, b]))).toEqual(planPurchase(ctx([b, a])));
   });
   it("stops at the number of foods of the setting", () => {
     const foods = ["a", "b", "c", "d", "e"].map((n) => food(n));
@@ -109,7 +127,7 @@ function randomCase(seed: number): PurchaseContext {
   const foods: PurchaseFood[] = Array.from({ length: int(0, 20) }, (_, i) => {
     const unit = (["g", "ml", "piece"] as const)[int(0, 2)]!;
     return {
-      name: `aliment ${i}`, category: CATS[int(0, 6)]!, unit,
+      name: r() < 0.08 ? `Aliment ${i - 1}` : `aliment ${i}`, category: CATS[int(0, 6)]!, unit,
       kcal: r() < 0.1 ? 0 : unit === "piece" ? int(20, 200) : int(5, 900), referenceQuantity: unit === "piece" ? 1 : 100,
       quantity: r() < 0.3 ? 0 : unit === "piece" ? int(1, 10) : int(5, 2000),
       ...(r() < 0.4 ? { purchaseLot: unit === "piece" ? int(1, 12) : int(1, 10) * 100 } : {}),
@@ -157,12 +175,13 @@ describe("planPurchase: properties", () => {
       for (const cat of r) {
         if (!cat.proposed.length) continue;
         const usable = c.foods.filter((f) => f.category === cat.category && f.kcal > 0);
+        if (new Set(usable.map((f) => normName(f.name))).size !== usable.length) continue; // same-name lines have their own tests
         const slots = Math.min(c.foodsPerSplit, usable.length);
         if (cat.proposed.length >= slots) continue; // went all the way
         if (cat.bought >= cat.toBuy - (cat.need * c.tolerance) / 100 - 0.02) continue; // the rest is inside the tolerance
         const left = cat.toBuy - cat.bought;
         const share = left / (slots - cat.proposed.length);
-        for (const f of usable.filter((u) => !cat.proposed.some((p) => p.name === u.name)))
+        for (const f of usable.filter((u) => !cat.proposed.some((p) => normName(p.name) === normName(u.name))))
           expect(pointsFor(f, lotQuantity(f, share))).toBeGreaterThan(left * (1 + c.tolerance / 100) - 0.05);
       }
   });

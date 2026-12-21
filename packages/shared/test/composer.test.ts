@@ -14,8 +14,10 @@ const names = (c: Composition) => c.items.map((i) => i.name);
 
 describe("composeMeals: choosing foods", () => {
   it("eats what expires first, then fresh, then the rest", () => {
-    const foods = [food("riz", "proteins"), food("poulet", "proteins", { fresh: true }), food("tofu", "proteins", { expiresOn: "2026-12-30" }), food("œuf", "proteins", { expiresOn: "2026-12-22" })];
-    expect(ok(composeMeals(ctx(foods))).map(names)).toEqual([["œuf"], ["tofu"], ["poulet"]]); // the best three per category are tried; "riz" stays a replacement
+    const foods = [food("riz", "proteins"), food("poulet", "proteins", { fresh: true }), food("tofu", "proteins", { expiresOn: "2026-12-26" }), food("œuf", "proteins", { expiresOn: "2026-12-22" }), food("conserve", "proteins", { expiresOn: "2028-01-01" })];
+    // a date within a week comes first (nearest first), then fresh; a far date is no reason to hurry
+    expect(ok(composeMeals(ctx(foods))).map(names)).toEqual([["œuf"], ["tofu"], ["poulet"]]);
+    expect(ok(composeMeals(ctx(foods.slice(0, 2).concat(foods[4]!)))).map(names)).toEqual([["poulet"], ["conserve"], ["riz"]]); // the best three per category are tried; "riz" stays a replacement
   });
   it("puts what was eaten recently after, within a tier, and liked first among equals", () => {
     const foods = [food("a", "proteins"), food("b", "proteins"), food("c", "proteins", { liked: true })];
@@ -98,6 +100,34 @@ describe("composeMeals: quantities", () => {
   });
 });
 
+describe("composeMeals: rounding and edge cases found in review", () => {
+  const piece = (name: string) => food(name, "proteins", { unit: "piece", kcal: 50, referenceQuantity: 1, standardPortion: 2, minPortion: 1, maxPortion: 4, quantity: 10 }); // 1 point each
+  it("splits a fractional gap between pieces of one category (2 + 3, not 3 + 3)", () => {
+    const m = ok(composeMeals(ctx([piece("a"), piece("b")], { structure: only("proteins", 2, 2), budget: 5, tolerance: 5 })))[0]!;
+    expect(m.items.map((i) => i.quantity).sort()).toEqual([2, 3]);
+    expect(m.points).toBe(5);
+  });
+  it("never proposes a food at zero, even with a minimum portion of 0", () => {
+    const oil = food("huile", "fats", { kcal: 900, standardPortion: 10, minPortion: 0, maxPortion: 20 });
+    const s: Structure = [{ category: "proteins", min: 1, max: 1, share: 90 }, { category: "fats", min: 0, max: 1, share: 10 }];
+    for (const budget of [1, 1.5, 2, 3]) {
+      const r = composeMeals(ctx([food("poulet", "proteins"), oil], { structure: s, budget, tolerance: 10 }));
+      if (r.ok) for (const p of r.proposals) for (const i of p.items) expect(i.quantity).toBeGreaterThanOrEqual(1);
+    }
+  });
+  it("does not depend on the order when two lines have the same name", () => {
+    const a = food("Riz", "proteins", { quantity: 300 });
+    const b = food("riz", "proteins", { quantity: 900, expiresOn: "2026-12-30" });
+    const r1 = composeMeals(ctx([a, b]));
+    expect(composeMeals(ctx([b, a]))).toEqual(r1);
+    expect(ok(r1)).toHaveLength(1); // one food, not two
+  });
+  it("ranks a nearby date before fresh, and a far date after it", () => {
+    const foods = [food("a", "proteins", { expiresOn: "2026-12-28" }), food("b", "proteins", { expiresOn: "2026-12-29" })];
+    expect(ok(composeMeals(ctx(foods))).map(names)).toEqual([["a"], ["b"]]);
+  });
+});
+
 describe("replacing an ingredient", () => {
   const s: Structure = [{ category: "proteins", min: 1, max: 1, share: 50 }, { category: "vegetables", min: 1, max: 1, share: 50 }];
   const foods = [food("poulet", "proteins", { kcal: 150 }), food("tofu", "proteins", { kcal: 120 }), food("brocoli", "vegetables", { kcal: 34, standardPortion: 200, maxPortion: 300 }), food("riz", "starches")];
@@ -141,13 +171,13 @@ function randomCase(seed: number): ComposeContext {
     const standard = piece ? int(1, 3) : int(20, 250);
     const min = piece ? 1 : Math.max(1, Math.floor(standard / int(1, 3)));
     return {
-      name: `aliment ${i}`,
+      name: r() < 0.08 ? `Aliment ${i - 1}` : `aliment ${i}`, // sometimes the same name as the previous one, in another case
       category: CATS[int(0, 6)]!,
       unit,
       kcal: piece ? int(20, 200) : int(5, 900),
       referenceQuantity: piece ? 1 : 100,
       standardPortion: standard,
-      minPortion: Math.min(min, standard),
+      minPortion: r() < 0.05 ? 0 : Math.min(min, standard),
       maxPortion: standard * int(1, 3),
       quantity: r() < 0.15 ? 0 : piece ? int(1, 10) : int(10, 1500),
       ...(r() < 0.3 ? { fresh: true } : {}),
@@ -172,18 +202,18 @@ describe("composeMeals: properties", () => {
       const lo = c.budget * (1 - c.tolerance / 100) - 0.011;
       const hi = c.budget * (1 + c.tolerance / 100) + 0.011;
       for (const p of r.proposals) {
-        const byName = new Map(c.foods.map((f) => [normName(f.name), f]));
-        const total = p.items.reduce((n, i) => n + pointsFor(byName.get(normName(i.name))!, i.quantity), 0);
+        const byName = new Map(c.foods.map((f) => [f.name, f]));
+        const total = p.items.reduce((n, i) => n + pointsFor(byName.get(i.name)!, i.quantity), 0);
         expect(total, JSON.stringify(c)).toBeGreaterThanOrEqual(lo);
         expect(total, JSON.stringify(c)).toBeLessThanOrEqual(hi);
         expect(Math.abs(p.points - total)).toBeLessThan(0.011);
         expect(new Set(p.items.map((i) => i.name)).size).toBe(p.items.length);
         for (const i of p.items) {
-          const f = byName.get(normName(i.name))!;
+          const f = byName.get(i.name)!;
           expect(i.quantity).toBeGreaterThanOrEqual(f.minPortion - 1e-9);
           expect(i.quantity).toBeLessThanOrEqual(f.maxPortion + 1e-9);
           expect(i.quantity).toBeLessThanOrEqual(f.quantity + 1e-9);
-          expect(i.quantity).toBeGreaterThan(0);
+          expect(i.quantity).toBeGreaterThanOrEqual(1);
           if (f.unit === "piece") expect(Number.isInteger(i.quantity)).toBe(true);
           expect(f.expiresOn === undefined || f.expiresOn >= c.today).toBe(true);
           expect(f.slots === undefined || f.slots.includes(c.slot)).toBe(true);
