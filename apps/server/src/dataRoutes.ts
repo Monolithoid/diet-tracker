@@ -21,6 +21,11 @@ import {
   validateSettingsDoc,
   validateStructuresDoc,
   docBodySchema,
+  proposalQuerySchema,
+  composedBodySchema,
+  composedNamedBodySchema,
+  replaceBodySchema,
+  type ProposalsResponse,
   type FormatIssue,
 } from "@diet/shared";
 import type { FastifyInstance, FastifyRequest } from "fastify";
@@ -76,6 +81,26 @@ export function registerDataRoutes(app: FastifyInstance, db: DB, now: () => numb
     const q = parse(suggestionQuerySchema, req.query);
     const d = data(req);
     return { slot: q.slot, day: q.day, candidates: suggest({ meals: d.listMeals(), stock: d.listStock(), slot: q.slot, day: q.day, lastDone: d.lastDone(q.day), ...(q.pick ? { pick: q.pick } : {}) }) };
+  });
+
+  // ---- Generated meals: proposals of the moment, replacement, "done" and "like" ----
+
+  app.get("/api/proposals", async (req): Promise<ProposalsResponse> => {
+    const q = parse(proposalQuerySchema, req.query);
+    return data(req).proposals(q.slot, q.day);
+  });
+  app.post("/api/proposals/replace", async (req) => {
+    const b = parse(replaceBodySchema, req.body);
+    const d = data(req);
+    return b.by === undefined ? { options: d.replacementNames(b.slot, b.day, b.items, b.ingredient) } : { proposal: d.replaceIn(b.slot, b.day, b.items, b.ingredient, b.by) };
+  });
+  app.post("/api/proposals/done", async (req) => {
+    const b = parse(composedNamedBodySchema, req.body);
+    return data(req).doneComposed(b.slot, b.day, b.name, b.items);
+  });
+  app.post("/api/proposals/like", async (req) => {
+    const b = parse(composedNamedBodySchema, req.body);
+    return { meals: data(req).likeComposed(b.slot, b.day, b.name, b.items) };
   });
 
   app.post<{ Params: { id: string } }>("/api/meals/:id/done", async (req) => {

@@ -1,4 +1,4 @@
-import type { AdminUser, BuyResponse, DoneResponse, PlanEntry, PlanRange, ShoppingResponse, StockItem, Unit, Slot, SuggestionResponse, MealsDoc, MealsImportResult, Me, AnyStockDoc, StockImportMode, StockSheetsMode, StockImportResult, StoredMeal, StoredStockItem, SettingsDoc, SettingsResponse, StructuresDoc } from "@diet/shared";
+import type { AdminUser, BuyResponse, DoneResponse, PlanEntry, PlanRange, ShoppingResponse, StockItem, Unit, Slot, SuggestionResponse, MealsDoc, MealsImportResult, Me, AnyStockDoc, StockImportMode, StockSheetsMode, StockImportResult, StoredMeal, StoredStockItem, SettingsDoc, SettingsResponse, StructuresDoc, Proposal, ProposalsResponse, Missing } from "@diet/shared";
 
 export class ApiError extends Error {
   constructor(
@@ -70,3 +70,11 @@ export const buyChecked = () => call<BuyResponse>("POST", "/api/shopping/buy", {
 export const getSettings = () => call<SettingsResponse>("GET", "/api/settings");
 export const importSettings = (doc: SettingsDoc) => call<SettingsResponse>("POST", "/api/settings/import", { doc });
 export const importStructures = (doc: StructuresDoc) => call<SettingsResponse>("POST", "/api/structures/import", { doc });
+
+type ComposedItems = { name: string; quantity: number; unit: Unit }[];
+const composed = (slot: Slot, day: string, p: Proposal): { slot: Slot; day: string; items: ComposedItems } => ({ slot, day, items: p.items.map(({ name, quantity, unit }) => ({ name, quantity, unit })) });
+export const getProposals = (slot: Slot, day: string) => call<ProposalsResponse>("GET", `/api/proposals?slot=${slot}&day=${day}`);
+export const replacementOptions = (slot: Slot, day: string, p: Proposal, ingredient: string) => call<{ options: string[] }>("POST", "/api/proposals/replace", { ...composed(slot, day, p), ingredient });
+export const replaceIngredient = (slot: Slot, day: string, p: Proposal, ingredient: string, by: string) => call<{ proposal: Proposal | null }>("POST", "/api/proposals/replace", { ...composed(slot, day, p), ingredient, by });
+export const doneComposed = (slot: Slot, day: string, p: Proposal) => call<{ missing: Missing[] }>("POST", "/api/proposals/done", { ...composed(slot, day, p), name: p.name });
+export const likeComposed = (slot: Slot, day: string, p: Proposal) => call<{ meals: StoredMeal[] }>("POST", "/api/proposals/like", { ...composed(slot, day, p), name: p.name });

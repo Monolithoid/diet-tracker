@@ -20,6 +20,8 @@ const ERRORS: Record<string, string> = {
   invalid_request: "Valeur invalide.",
   meal_not_found: "Ce repas n'existe plus.",
   item_not_found: "Cet article n'existe plus.",
+  stale_proposal: "Ton stock a changé depuis cette proposition : demande-en une nouvelle.",
+  recipe_frozen: "Cette recette garde ses quantités et ses points : elle ne se modifie pas.",
 };
 
 /** A short French message for a failed call. */

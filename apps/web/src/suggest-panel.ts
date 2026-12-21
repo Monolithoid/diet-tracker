@@ -1,34 +1,44 @@
-import { SLOTS, slotForHour, type Candidate, type Missing, type Slot } from "@diet/shared";
-import { getSuggestion, markDone } from "./api";
+import { CATEGORY_LABELS, SLOTS, slotForHour, type Missing, type Proposal, type ProposalsResponse, type Slot } from "@diet/shared";
+import { doneComposed, getProposals, likeComposed, markDone, replaceIngredient, replacementOptions } from "./api";
 import { el } from "./dom";
 import { iconButton } from "./icons";
 import { errorText, lackText, nowDay, qty, SLOT_FR } from "./shared-ui";
 
+const WHEN: Record<Slot, string> = { breakfast: "ce matin", lunch: "ce midi", dinner: "ce soir" };
+const pts = (n: number) => `${Math.round(n * 10) / 10} pt${n >= 2 ? "s" : ""}`;
+
 /**
- * "Proposition du moment": the meals for breakfast, lunch or dinner, best first. A shortage is shown in red and never
- * blocks: "C'est fait" always works. `onChange` runs after the stock changed.
+ * "Proposition du moment": a meal composed from the stock and the budget of points, best first; the recipes the person
+ * liked and can make now come before. A shortage is shown and never blocks: "C'est fait" always works. `onChange` runs
+ * after the stock or the recipes changed.
  */
-export function mountSuggestPanel(root: HTMLElement, onChange: () => void): { show: (mealId: string, slot: Slot) => void } {
+export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
   let slot: Slot = slotForHour(new Date().getHours());
-  let candidates: Candidate[] = [];
+  let data: ProposalsResponse | null = null;
+  let proposals: Proposal[] = [];
   let index = 0;
   let eaten: string | null = null; // name of the meal just validated: shown as finished instead of a new proposal
+  let liked = new Set<string>(); // composed meals liked in this view: the button turns into a mark
   const card = el("div", { class: "suggest" });
   const message = el("div", { role: "status" });
 
   // Answers can arrive out of order (slot switched, or "done" just before): only the latest request counts.
   let seq = 0;
-  const load = async (keepOnError = false, pick?: string) => {
+  const load = async (keepOnError = false) => {
     const n = ++seq;
     try {
-      const r = await getSuggestion(slot, nowDay(), pick);
+      const r = await getProposals(slot, nowDay());
       if (n !== seq) return;
-      candidates = r.candidates;
+      data = r;
+      proposals = r.proposals;
       index = 0;
       if (!keepOnError) message.replaceChildren();
     } catch (e) {
       if (n !== seq) return;
-      if (!keepOnError) candidates = [];
+      if (!keepOnError) {
+        data = null;
+        proposals = [];
+      }
       message.append(el("p", { class: "status bad" }, errorText(e)));
     }
     render();
@@ -45,7 +55,6 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void): { sh
     onChange();
     void load(true);
   };
-  const WHEN: Record<Slot, string> = { breakfast: "ce matin", lunch: "ce midi", dinner: "ce soir" };
   const picker = el("div", { class: "actions", role: "group", ariaLabel: "Moment du repas" });
   const pick = (s: Slot) => {
     if (s === slot) return;
@@ -53,6 +62,54 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void): { sh
     eaten = null;
     message.replaceChildren();
     void load();
+  };
+
+  const emptyNote = (d: ProposalsResponse): HTMLElement => {
+    const why = d.empty;
+    if (why?.reason === "no_sheets") return el("p", { class: "note" }, "Aucun aliment de ton stock n'a de fiche (catégorie et calories). ", el("a", { href: "#sheets" }, "Compléter les fiches"), ".");
+    if (why?.reason === "no_food")
+      return el("p", { class: "note" }, `Il manque des aliments connus en ${(why.categories ?? []).map((c) => CATEGORY_LABELS[c]).join(", ")} : ajoute-en au stock avec leur fiche. `, el("a", { href: "#sheets" }, "Fiches"));
+    return el("p", { class: "note" }, `Aucune combinaison équilibrée avec ton stock actuel (entre ${d.budget.min} et ${d.budget.max} points). Ajoute des aliments, ou ajuste ton budget dans `, el("a", { href: "#settings" }, "Réglages"), ".");
+  };
+
+  /** One ingredient: its quantity and points, and a way to swap it for another food of the same category. */
+  const ingredientRow = (p: Proposal, i: Proposal["items"][number]) => {
+    const row = el("li", {}, `${qty(i)} ${i.name} `, el("small", { class: "note" }, `${CATEGORY_LABELS[i.category]} · ${pts(i.points)}`));
+    if (p.kind === "liked") return row; // a liked recipe keeps its quantities
+    const swap = iconButton("next", `Remplacer ${i.name}`, { cls: "ghost" });
+    const options = el("span", { class: "swap" });
+    swap.onclick = async () => {
+      swap.disabled = true;
+      try {
+        const { options: names } = await replacementOptions(slot, nowDay(), p, i.name);
+        if (!names.length) {
+          options.replaceChildren(el("small", { class: "note" }, "Aucun autre aliment ne convient."));
+          return;
+        }
+        const select = el("select", { ariaLabel: `Remplacer ${i.name} par` }, ...names.map((n) => el("option", { value: n }, n)));
+        const go = el("button", { type: "button" }, "Remplacer");
+        go.onclick = async () => {
+          go.disabled = true;
+          try {
+            const r = await replaceIngredient(slot, nowDay(), p, i.name, select.value);
+            if (r.proposal) {
+              proposals[index] = r.proposal;
+              render();
+            } else options.replaceChildren(el("small", { class: "note" }, "Ce remplacement ne tient pas dans le budget."));
+          } catch (e) {
+            go.disabled = false;
+            message.replaceChildren(el("p", { class: "status bad" }, errorText(e)));
+          }
+        };
+        options.replaceChildren(select, go);
+      } catch (e) {
+        message.replaceChildren(el("p", { class: "status bad" }, errorText(e)));
+      } finally {
+        swap.disabled = false;
+      }
+    };
+    row.append(swap, options);
+    return row;
   };
 
   function render() {
@@ -65,7 +122,7 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void): { sh
       }),
     );
     const head = el("h2", {}, `Proposition pour ${WHEN[slot]}`);
-    const c = candidates[index];
+    const p = proposals[index];
     if (eaten !== null) {
       const again = el("button", { type: "button", class: "ghost" }, "Proposer un autre repas");
       again.onclick = () => {
@@ -76,58 +133,64 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void): { sh
       card.replaceChildren(head, picker, el("section", { class: "meal" }, el("h3", {}, "Bon appétit !"), el("p", { class: "status ok" }, `« ${eaten} » est validé pour ${WHEN[slot]}.`)), el("p", { class: "actions" }, again));
       return;
     }
-    if (!c) {
-      card.replaceChildren(head, el("p", { class: "note" }, `Aucun repas prévu pour ${SLOT_FR[slot]}. Importe des repas avec ce moment (« Moments : ${SLOT_FR[slot]} »).`), picker);
+    if (!p) {
+      card.replaceChildren(head, data ? emptyNote(data) : el("p", { class: "note" }, "Chargement…"), picker);
       return;
     }
-    const missingBy = new Map(c.missing.map((m) => [m.name, m]));
     const done = iconButton("check", "C'est fait");
     done.onclick = async () => {
       done.disabled = true; // one click, one meal
       try {
-        const r = await markDone(c.meal.id, slot, nowDay());
-        afterDone(c.meal.name, r.missing);
+        const r = p.kind === "liked" ? await markDone(p.mealId!, slot, nowDay()) : await doneComposed(slot, nowDay(), p);
+        afterDone(p.name, r.missing);
       } catch (e) {
         done.disabled = false;
         message.replaceChildren(el("p", { class: "status bad" }, errorText(e)));
       }
     };
     const other = iconButton("next", "Autre proposition", { cls: "ghost" });
-    other.disabled = candidates.length < 2;
+    other.disabled = proposals.length < 2;
     other.onclick = () => {
-      index = (index + 1) % candidates.length;
+      index = (index + 1) % proposals.length;
       render();
     };
-    const note = c.feasible ? el("p", { class: "status ok" }, "Tu as tout ce qu'il faut.") : el("p", { class: "status bad" }, `Il manque ${c.missing.length} ingrédient(s) au stock, tu peux quand même le faire.`);
+    const key = p.items.map((i) => `${i.name}:${i.quantity}`).join("|");
+    const like =
+      p.kind === "liked" || liked.has(key)
+        ? el("span", { class: "note" }, "♥ recette aimée")
+        : (() => {
+            const b = el("button", { type: "button", class: "like" }, "♡ J'aime");
+            b.title = "Garder ce repas comme recette, avec ses quantités et ses points";
+            b.onclick = async () => {
+              b.disabled = true;
+              try {
+                await likeComposed(slot, nowDay(), p);
+                liked.add(key);
+                onChange();
+                render();
+              } catch (e) {
+                b.disabled = false;
+                message.replaceChildren(el("p", { class: "status bad" }, errorText(e)));
+              }
+            };
+            return b;
+          })();
     card.replaceChildren(
       head,
       picker,
       el(
         "section",
         { class: "meal" },
-        el("h3", {}, c.meal.name),
-        c.recent ? el("p", { class: "note" }, `Déjà fait le ${c.lastDone}, proposé faute de mieux.`) : null,
-        el("ul", {}, ...c.meal.ingredients.map((i) => {
-          const m = missingBy.get(i.name);
-          return el("li", { class: m ? "lack" : "" }, `${qty(i)} ${i.name}`, m ? ` (${lackText(m)})` : null);
-        })),
-        note,
-        c.fresh.length ? el("p", { class: "note" }, `Frais à utiliser : ${c.fresh.join(", ")}.`) : null,
+        el("div", { class: "meal-head" }, el("h3", {}, p.name), like),
+        el("p", { class: "note" }, `${p.kind === "liked" ? "Recette aimée · " : ""}${pts(p.points)} (budget ${data!.budget.target}, entre ${data!.budget.min} et ${data!.budget.max})`),
+        el("ul", {}, ...p.items.map((i) => ingredientRow(p, i))),
+        p.urgent.length ? el("p", { class: "note" }, `À utiliser d'abord : ${p.urgent.join(", ")}.`) : null,
       ),
       el("p", { class: "actions" }, done, other),
-      el("p", { class: "note" }, `${index + 1} / ${candidates.length}`),
+      el("p", { class: "note" }, `${index + 1} / ${proposals.length}`),
     );
   }
 
   root.append(card, message);
   void load();
-  return {
-    /** The person chose this meal in their list: show it first, for that slot. */
-    show(mealId: string, s: Slot) {
-      slot = s;
-      eaten = null;
-      message.replaceChildren();
-      void load(false, mealId);
-    },
-  };
 }
