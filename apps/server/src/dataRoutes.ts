@@ -1,16 +1,10 @@
 import {
   addStockBodySchema,
-  buyBodySchema,
-  generatePlanBodySchema,
-  planPutBodySchema,
   planRangeSchema,
-  planSlotParamsSchema,
+  mealPointSchema,
   shoppingCheckBodySchema,
   doneBodySchema,
   formatIssue,
-  suggest,
-  suggestionQuerySchema,
-  type SuggestionResponse,
   importMealsBodySchema,
   likeBodySchema,
   updateMealBodySchema,
@@ -76,13 +70,6 @@ export function registerDataRoutes(app: FastifyInstance, db: DB, now: () => numb
     return { meals: d.listMeals() };
   });
 
-  /** The meals for a slot, best first (rules in `planner.ts`). The browser sends its own slot and day. */
-  app.get("/api/suggestion", async (req): Promise<SuggestionResponse> => {
-    const q = parse(suggestionQuerySchema, req.query);
-    const d = data(req);
-    return { slot: q.slot, day: q.day, candidates: suggest({ meals: d.listMeals(), stock: d.listStock(), slot: q.slot, day: q.day, lastDone: d.lastDone(q.day), ...(q.pick ? { pick: q.pick } : {}) }) };
-  });
-
   // ---- Generated meals: proposals of the moment, replacement, "done" and "like" ----
 
   app.get("/api/proposals", async (req): Promise<ProposalsResponse> => {
@@ -108,39 +95,12 @@ export function registerDataRoutes(app: FastifyInstance, db: DB, now: () => numb
     return data(req).markDone(req.params.id, body.slot, body.day);
   });
 
-  // ---- Plan of the week and shopping list (the browser says which day is today) ----
+  // ---- Shopping list (the browser says which meal is the current one) ----
 
-  app.get("/api/plan", async (req) => {
-    const d = data(req);
-    return { range: d.getRange(), entries: d.planEntries() };
-  });
+  /** The first and the last meal to shop for (a sliding week at most). */
+  app.put("/api/shopping/range", async (req) => ({ range: data(req).setRange(parse(planRangeSchema, req.body)) }));
 
-  /** The first and the last meal to plan (a sliding week at most). */
-  app.put("/api/plan/range", async (req) => {
-    const d = data(req);
-    const range = d.setRange(parse(planRangeSchema, req.body));
-    return { range, entries: d.planEntries() };
-  });
-
-  app.post("/api/plan/generate", async (req) => {
-    const { from } = parse(generatePlanBodySchema, req.body);
-    return { entries: data(req).generatePlan(from) };
-  });
-
-  app.put<{ Params: { day: string; slot: string } }>("/api/plan/:day/:slot", async (req) => {
-    const p = parse(planSlotParamsSchema, req.params);
-    const body = parse(planPutBodySchema, req.body);
-    data(req).setPlanEntry(p.day, p.slot, body.mealId, body.from);
-    return { ok: true };
-  });
-
-  app.delete<{ Params: { day: string; slot: string } }>("/api/plan/:day/:slot", async (req) => {
-    const p = parse(planSlotParamsSchema, req.params);
-    data(req).removePlanEntry(p.day, p.slot);
-    return { ok: true };
-  });
-
-  app.get("/api/shopping", async (req) => data(req).shopping());
+  app.get("/api/shopping", async (req) => data(req).shopping(parse(mealPointSchema, req.query)));
 
   app.put("/api/shopping/check", async (req) => {
     const b = parse(shoppingCheckBodySchema, req.body);
@@ -148,10 +108,7 @@ export function registerDataRoutes(app: FastifyInstance, db: DB, now: () => numb
     return { ok: true };
   });
 
-  app.post("/api/shopping/buy", async (req) => {
-    parse(buyBodySchema, req.body ?? {});
-    return data(req).buyChecked();
-  });
+  app.post("/api/shopping/buy", async (req) => data(req).buyChecked(parse(mealPointSchema, req.body)));
 
   /** Budgets and meal structures: health data of one person, only ever read back to them. */
   app.get("/api/settings", async (req) => data(req).getSettings());

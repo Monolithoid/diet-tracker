@@ -1,4 +1,4 @@
-import type { AdminUser, BuyResponse, DoneResponse, PlanEntry, PlanRange, ShoppingResponse, StockItem, Unit, Slot, SuggestionResponse, MealsDoc, MealsImportResult, Me, AnyStockDoc, StockImportMode, StockSheetsMode, StockImportResult, StoredMeal, StoredStockItem, SettingsDoc, SettingsResponse, StructuresDoc, Proposal, ProposalsResponse, Missing } from "@diet/shared";
+import type { AdminUser, BuyResponse, DoneResponse, MealPoint, PlanRange, ShoppingResponse, StockItem, Unit, Slot, MealsDoc, MealsImportResult, Me, AnyStockDoc, StockImportMode, StockSheetsMode, StockImportResult, StoredMeal, StoredStockItem, SettingsDoc, SettingsResponse, StructuresDoc, Proposal, ProposalsResponse, Missing } from "@diet/shared";
 
 export class ApiError extends Error {
   constructor(
@@ -54,18 +54,12 @@ export const addStock = (item: StockItem) => call<Items>("POST", "/api/stock", i
 export const updateStock = (id: string, patch: { quantity?: number; fresh?: boolean }) => call<Items>("PATCH", `/api/stock/${encodeURIComponent(id)}`, patch);
 export const deleteStock = (id: string) => call<Items>("DELETE", `/api/stock/${encodeURIComponent(id)}`);
 
-export const getSuggestion = (slot: Slot, day: string, pick?: string) =>
-  call<SuggestionResponse>("GET", `/api/suggestion?slot=${slot}&day=${day}${pick ? `&pick=${encodeURIComponent(pick)}` : ""}`);
 export const markDone = (id: string, slot: Slot, day: string) => call<DoneResponse>("POST", `/api/meals/${encodeURIComponent(id)}/done`, { slot, day });
 
-export const getPlan = () => call<{ range: PlanRange | null; entries: PlanEntry[] }>("GET", "/api/plan");
-export const putRange = (range: PlanRange) => call<{ range: PlanRange; entries: PlanEntry[] }>("PUT", "/api/plan/range", range);
-export const generatePlan = (from: string) => call<{ entries: PlanEntry[] }>("POST", "/api/plan/generate", { from });
-export const setPlanEntry = (day: string, slot: Slot, mealId: string, from: string) => call<{ ok: true }>("PUT", `/api/plan/${day}/${slot}`, { mealId, from });
-export const removePlanEntry = (day: string, slot: Slot) => call<{ ok: true }>("DELETE", `/api/plan/${day}/${slot}`);
-export const getShopping = () => call<ShoppingResponse>("GET", "/api/shopping");
+export const putRange = (range: PlanRange) => call<{ range: PlanRange }>("PUT", "/api/shopping/range", range);
+export const getShopping = (now: MealPoint) => call<ShoppingResponse>("GET", `/api/shopping?day=${now.day}&slot=${now.slot}`);
 export const checkShopping = (name: string, unit: Unit, checked: boolean) => call<{ ok: true }>("PUT", "/api/shopping/check", { name, unit, checked });
-export const buyChecked = () => call<BuyResponse>("POST", "/api/shopping/buy", {});
+export const buyChecked = (now: MealPoint) => call<BuyResponse>("POST", "/api/shopping/buy", now);
 
 export const getSettings = () => call<SettingsResponse>("GET", "/api/settings");
 export const importSettings = (doc: SettingsDoc) => call<SettingsResponse>("POST", "/api/settings/import", { doc });
