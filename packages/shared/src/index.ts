@@ -4,3 +4,6 @@ export * from "./format";
 export * from "./formatSpec";
 export * from "./api";
 export * from "./planner";
+export * from "./points";
+export * from "./structures";
+export * from "./settings";
