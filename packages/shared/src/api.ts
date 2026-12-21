@@ -77,9 +77,13 @@ export type StockImportMode = "replace" | "add";
 export type StockSheetsMode = StockImportMode | "sheets";
 
 export const addStockBodySchema = stockItemSchema;
-/** A new quantity (0 keeps the line, used up), a new conservation, or both. */
+/**
+ * A new quantity (0 keeps the line, used up), a new conservation, or both. `expectedQuantity` is the quantity the
+ * page was showing: if the line holds something else by now (another device, a meal noted), the change is
+ * refused (409 `stock_changed`) instead of overwriting it.
+ */
 export const patchStockBodySchema = z
-  .strictObject({ quantity: z.number().min(0).max(100000).optional(), fresh: z.boolean().optional() })
+  .strictObject({ quantity: z.number().min(0).max(100000).optional(), fresh: z.boolean().optional(), expectedQuantity: z.number().min(0).max(100000).optional() })
   .refine((b) => b.quantity !== undefined || b.fresh !== undefined, "rien à changer");
 
 export interface StockImportResult {

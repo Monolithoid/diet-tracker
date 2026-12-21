@@ -67,6 +67,20 @@ describe("who can reach the data", () => {
     for (const [method, url] of routes) expect((await app.inject({ method, url } as never)).statusCode, `${method} ${url}`).toBe(401);
   });
 
+  it("refuses a stock change made from a stale quantity, and keeps the current one", async () => {
+    const ctx = await people();
+    await send(ctx, ctx.alice, "POST", "/api/stock/import", { doc: exampleStock, mode: "replace" });
+    const item = (((await send(ctx, ctx.alice, "GET", "/api/stock")).json() as Json).items as Json[])[0]!;
+    const url = `/api/stock/${item.id}`;
+    await send(ctx, ctx.alice, "PATCH", url, { quantity: 3 }); // another device
+    const stale = await send(ctx, ctx.alice, "PATCH", url, { quantity: 9, expectedQuantity: item.quantity });
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json()).toEqual({ error: "stock_changed" });
+    expect((((await send(ctx, ctx.alice, "GET", "/api/stock")).json() as Json).items as Json[]).find((i) => i.id === item.id)!.quantity).toBe(3);
+    expect((await send(ctx, ctx.alice, "PATCH", url, { quantity: 9, expectedQuantity: 3 })).statusCode).toBe(200);
+    expect((await send(ctx, ctx.alice, "PATCH", url, { fresh: true })).statusCode).toBe(200); // no expectation: unchanged behaviour
+  });
+
   it("A's data is invisible to B, and B cannot change or delete it", async () => {
     const ctx = await people();
     const { alice, bob } = ctx;
@@ -82,6 +96,7 @@ describe("who can reach the data", () => {
     expect((await send(ctx, bob, "DELETE", `/api/stock/${aStock[0]!.id}`)).statusCode).toBe(404);
     expect((await send(ctx, bob, "PATCH", `/api/stock/${aStock[0]!.id}`, { quantity: 1 })).statusCode).toBe(404);
     expect((await send(ctx, bob, "PATCH", `/api/stock/${aStock[0]!.id}`, { quantity: 0 })).statusCode).toBe(404); // 0 would delete
+    expect((await send(ctx, bob, "PATCH", `/api/stock/${aStock[0]!.id}`, { quantity: 1, expectedQuantity: aStock[0]!.quantity })).statusCode).toBe(404); // not 409: nothing is revealed
 
     // Nothing changed for A.
     expect(((await send(ctx, alice, "GET", "/api/meals")).json() as Json).meals).toHaveLength(3);

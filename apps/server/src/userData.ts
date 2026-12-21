@@ -712,11 +712,18 @@ export class UserData {
   }
 
   /** Sets a quantity. 0 keeps the line ("épuisé"): a known article stays in the list; only `deleteStock` removes it. */
-  updateStock(id: string, patch: { quantity?: number | undefined; fresh?: boolean | undefined }): StoredStockItem[] {
+  updateStock(id: string, patch: { quantity?: number | undefined; fresh?: boolean | undefined; expectedQuantity?: number | undefined }): StoredStockItem[] {
     const quantity = patch.quantity === undefined ? null : round3(patch.quantity);
     const fresh = patch.fresh === undefined ? null : Number(patch.fresh);
-    const r = this.db.prepare("UPDATE stock_items SET quantity = COALESCE(?, quantity), fresh = COALESCE(?, fresh), updated_at = ? WHERE id = ? AND user_id = ?").run(quantity, fresh, this.now(), id, this.userId);
-    if (Number(r.changes) === 0) throw new HttpError(404, "item_not_found");
+    const expected = patch.expectedQuantity === undefined ? null : round3(patch.expectedQuantity);
+    // The check and the write are one statement: nothing can slip in between.
+    const r = this.db
+      .prepare("UPDATE stock_items SET quantity = COALESCE(?, quantity), fresh = COALESCE(?, fresh), updated_at = ? WHERE id = ? AND user_id = ? AND (? IS NULL OR quantity = ?)")
+      .run(quantity, fresh, this.now(), id, this.userId, expected, expected);
+    if (Number(r.changes) === 0) {
+      const exists = this.db.prepare("SELECT 1 FROM stock_items WHERE id = ? AND user_id = ?").get(id, this.userId);
+      throw new HttpError(exists ? 409 : 404, exists ? "stock_changed" : "item_not_found");
+    }
     return this.listStock();
   }
 

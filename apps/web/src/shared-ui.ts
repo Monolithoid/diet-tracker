@@ -15,6 +15,7 @@ const ERRORS: Record<string, string> = {
   invalid_request: "Valeur invalide.",
   meal_not_found: "Ce repas n'existe plus.",
   item_not_found: "Cet article n'existe plus.",
+  stock_changed: "Le stock a changé entre-temps (autre appareil ou repas noté) : la liste est à jour, vérifie la valeur et recommence.",
   stale_proposal: "Ton stock a changé depuis cette proposition : demande-en une nouvelle.",
 };
 
