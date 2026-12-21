@@ -111,7 +111,7 @@ export function mountShoppingPanel(root: HTMLElement) {
   // ---- Shopping list ----
 
   const categoryBlock = (c: ShoppingCategory, buy: HTMLButtonElement) => {
-    const items = c.proposed.map((p) => {
+    const line = (p: ShoppingCategory["proposed"][number]) => {
       const box = el("input", { type: "checkbox", checked: p.checked, ariaLabel: `${qty(p)} ${p.name}` });
       box.onchange = async () => {
         const sent = checkShopping(p.name, p.unit, box.checked);
@@ -130,7 +130,9 @@ export function mountShoppingPanel(root: HTMLElement) {
         }
       };
       return el("li", {}, el("label", {}, box, el("span", {}, `${qty(p)} ${p.name} `, el("small", { class: "note" }, pts(p.points)))));
-    });
+    };
+    const items = c.proposed.filter((p) => !p.diversity).map(line);
+    const variety = c.proposed.filter((p) => p.diversity).map(line);
     const label = CATEGORY_LABELS[c.category];
     return el(
       "section",
@@ -142,6 +144,8 @@ export function mountShoppingPanel(root: HTMLElement) {
         : items.length
           ? el("ul", { class: "shopping" }, ...items)
           : el("p", { class: "note" }, "Rien à acheter : ton stock couvre."),
+      variety.length ? el("p", { class: "note" }, "Pour varier (facultatif, ça se garde) :") : null,
+      variety.length ? el("ul", { class: "shopping" }, ...variety) : null,
       c.surplus > 0 ? el("p", { class: "note" }, `Les lots donnent ${pts(c.surplus)} de plus : le surplus reste au stock.`) : null,
     );
   };
