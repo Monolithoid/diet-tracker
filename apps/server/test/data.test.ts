@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { exampleMeals, exampleStock, type MealsDoc, type StockDoc } from "@diet/shared";
+import { exampleMeals, exampleStock, exampleStock2, type AnyStockDoc, type MealsDoc, type StockDoc } from "@diet/shared";
 import { MAX_MEALS, UserData } from "../src/userData";
 import { ADMIN, PUBLIC_URL, clock, makeApp, resetClock, signIn } from "./helpers";
 
@@ -101,7 +101,7 @@ describe("who can reach the data", () => {
     const dir = join(__dirname, "../src");
     const offenders: string[] = [];
     for (const f of readdirSync(dir).filter((n) => n.endsWith(".ts") && !["userData.ts", "db.ts"].includes(n))) {
-      if (/\b(FROM|INTO|UPDATE|JOIN|TABLE)\s+(meals|meal_ingredients|stock_items|meal_log|plan_entries|plan_settings|shopping_checks)\b/i.test(readFileSync(join(dir, f), "utf8"))) offenders.push(f);
+      if (/\b(FROM|INTO|UPDATE|JOIN|TABLE)\s+(meals|meal_ingredients|stock_items|meal_log|plan_entries|plan_settings|shopping_checks|foods)\b/i.test(readFileSync(join(dir, f), "utf8"))) offenders.push(f);
     }
     expect(offenders, "go through UserData instead").toEqual([]);
   });
@@ -183,7 +183,7 @@ describe("meals", () => {
 describe("stock", () => {
   it("replaces the stock, or adds to it", async () => {
     const ctx = await people();
-    const imp = async (doc: StockDoc, mode: string) => (await send(ctx, ctx.alice, "POST", "/api/stock/import", { doc, mode })).json() as Json;
+    const imp = async (doc: AnyStockDoc, mode: string) => (await send(ctx, ctx.alice, "POST", "/api/stock/import", { doc, mode })).json() as Json;
     const a = await imp(stock([["riz", 500, "g"], ["lait", 1000, "ml"]]), "replace");
     expect([a.added, a.updated, a.skipped]).toEqual([2, 0, []]);
     const b = await imp(stock([["Riz", 250, "g"], ["œuf", 6, "piece"]]), "add");
@@ -848,5 +848,119 @@ describe("fresh stock", () => {
     const imported = await call("POST", "/api/stock/import", { doc: { format: "diet-tracker/stock@1", items: [{ name: "salade", quantity: 1, unit: "g", fresh: true }] }, mode: "add" });
     expect((imported.items as Json[])[0]).toMatchObject({ quantity: 102, fresh: true });
     expect((await send(t, t.alice, "PATCH", `/api/stock/${id}`, {})).statusCode).toBe(400);
+  });
+});
+
+describe("food sheets (stock@2)", () => {
+  const doc2 = (items: object[]) => ({ format: "diet-tracker/stock@2", items });
+  const rice = { name: "riz", quantity: 500, unit: "g", category: "starches", kcal: 350, referenceQuantity: 100, standardPortion: 80, minPortion: 40, maxPortion: 120 };
+  const imp = (t: Awaited<ReturnType<typeof people>>, cookie: string, doc: unknown, mode = "add") => send(t, cookie, "POST", "/api/stock/import", { doc, mode }).then((r) => r.json() as Json);
+
+  it("stores the sheet with the line and shows it back, round trip with the public example", async () => {
+    const t = await people();
+    const r = await imp(t, t.alice, exampleStock2);
+    expect([r.added, r.skipped]).toEqual([4, []]);
+    const brocoli = r.items.find((i: Json) => i.name === "brocoli");
+    expect(brocoli).toEqual({ id: expect.any(String), name: "brocoli", quantity: 300, unit: "g", fresh: true, expiresOn: "2026-12-28", category: "vegetables", kcal: 34, referenceQuantity: 100, standardPortion: 150, minPortion: 100, maxPortion: 250, purchaseLot: 500 });
+    expect(r.items.find((i: Json) => i.name === "œuf")).toMatchObject({ liked: true, purchaseLot: 6 });
+  });
+
+  it("fills in default portions when the line gives none", async () => {
+    const t = await people();
+    const r = await imp(t, t.alice, doc2([{ name: "pomme", quantity: 3, unit: "piece", category: "fruits", kcal: 95, referenceQuantity: 1 }, { name: "lait", quantity: 1000, unit: "ml", category: "drinks", kcal: 46, referenceQuantity: 100, standardPortion: 200 }]));
+    expect(r.items.find((i: Json) => i.name === "pomme")).toMatchObject({ standardPortion: 1, minPortion: 1, maxPortion: 2 });
+    expect(r.items.find((i: Json) => i.name === "lait")).toMatchObject({ standardPortion: 200, minPortion: 100, maxPortion: 400 });
+  });
+
+  it("refuses a first appearance without category and calories, but a known food may come bare", async () => {
+    const t = await people();
+    const first = await imp(t, t.alice, doc2([{ name: "riz", quantity: 100, unit: "g" }, { name: "sel", quantity: 1, unit: "g", category: "supplements" }]));
+    expect(first.added).toBe(0);
+    expect(first.skipped.map((x: Json) => x.name)).toEqual(["riz", "sel"]);
+    expect(first.skipped[0].reason).toMatch(/première apparition .* catégorie et les calories sont obligatoires/);
+    await imp(t, t.alice, doc2([rice]));
+    const bare = await imp(t, t.alice, doc2([{ name: "Riz", quantity: 250, unit: "g" }]));
+    expect([bare.updated, bare.skipped]).toEqual([1, []]);
+    expect(bare.items[0]).toMatchObject({ quantity: 750, category: "starches", kcal: 350 });
+  });
+
+  it("keeps stock@1 lines without sheet, and links them when a sheet comes later", async () => {
+    const t = await people();
+    const v1 = await imp(t, t.alice, stock([["riz", 500, "g"]]));
+    expect(v1.items[0].category).toBeUndefined();
+    const v2 = await imp(t, t.alice, doc2([{ ...rice, quantity: 100 }]));
+    expect(v2.items[0]).toMatchObject({ quantity: 600, category: "starches" });
+  });
+
+  it("a line with fields updates the sheet and leaves the others as they were", async () => {
+    const t = await people();
+    await imp(t, t.alice, doc2([{ ...rice, purchaseLot: 1000, liked: true }]));
+    const r = await imp(t, t.alice, doc2([{ name: "riz", quantity: 1, unit: "g", kcal: 360, referenceQuantity: 100 }]));
+    expect(r.items[0]).toMatchObject({ kcal: 360, standardPortion: 80, minPortion: 40, maxPortion: 120, purchaseLot: 1000, liked: true });
+    const std = await imp(t, t.alice, doc2([{ name: "riz", quantity: 1, unit: "g", standardPortion: 200 }])); // a lone standard portion re-derives the limits
+    expect(std.items[0]).toMatchObject({ standardPortion: 200, minPortion: 100, maxPortion: 400, quantity: 502 });
+    const other = await imp(t, t.alice, doc2([{ name: "riz", quantity: 1, unit: "ml", category: "starches", kcal: 1, referenceQuantity: 1 }]));
+    expect(other.skipped[0].reason).toMatch(/pas de conversion/);
+  });
+
+  it("replace erases the quantities, never the sheets", async () => {
+    const t = await people();
+    await imp(t, t.alice, doc2([rice]));
+    const r = await imp(t, t.alice, doc2([{ name: "Riz", quantity: 10, unit: "g" }]), "replace");
+    expect([r.added, r.skipped]).toEqual([1, []]);
+    expect(r.items[0]).toMatchObject({ quantity: 10, category: "starches", kcal: 350 });
+    const gone = await imp(t, t.alice, doc2([{ ...rice, name: "pâtes", quantity: 1 }]), "replace");
+    expect(gone.items.map((i: Json) => i.name)).toEqual(["pâtes"]);
+    const back = await imp(t, t.alice, doc2([{ name: "riz", quantity: 5, unit: "g" }])); // riz is still known
+    expect(back.skipped).toEqual([]);
+  });
+
+  it("add keeps the nearest best-before day", async () => {
+    const t = await people();
+    await imp(t, t.alice, doc2([{ ...rice, expiresOn: "2026-12-30" }]));
+    expect((await imp(t, t.alice, doc2([{ name: "riz", quantity: 1, unit: "g", expiresOn: "2026-12-20" }]))).items[0].expiresOn).toBe("2026-12-20");
+    expect((await imp(t, t.alice, doc2([{ name: "riz", quantity: 1, unit: "g", expiresOn: "2027-01-05" }]))).items[0].expiresOn).toBe("2026-12-20");
+    expect((await imp(t, t.alice, doc2([{ name: "riz", quantity: 1, unit: "g" }]))).items[0].expiresOn).toBe("2026-12-20");
+  });
+
+  it("a used-up food stays known, and sheets belong to one person", async () => {
+    const t = await people();
+    const r = await imp(t, t.alice, doc2([rice]));
+    await send(t, t.alice, "DELETE", `/api/stock/${r.items[0].id}`);
+    expect((await imp(t, t.alice, doc2([{ name: "riz", quantity: 5, unit: "g" }]))).skipped).toEqual([]);
+    // Bob never gave rice: it is a first appearance for him.
+    const bob = await imp(t, t.bob, doc2([{ name: "riz", quantity: 5, unit: "g" }]));
+    expect(bob.skipped).toHaveLength(1);
+    expect(((await send(t, t.bob, "GET", "/api/stock")).json() as Json).items).toEqual([]);
+  });
+
+  it("deleting the account deletes the sheets", async () => {
+    const t = await people();
+    await imp(t, t.alice, doc2([rice]));
+    const id = (t.db.prepare("SELECT user_id FROM foods").get() as { user_id: string }).user_id;
+    t.db.prepare("DELETE FROM users WHERE id = ?").run(id);
+    expect(t.db.prepare("SELECT COUNT(*) AS n FROM foods").get()).toEqual({ n: 0 });
+  });
+
+  it("a stock@1 import is not blocked by a sheet in another unit, and a new lot drops a used-up line's old date", async () => {
+    const t = await people();
+    await imp(t, t.alice, doc2([{ name: "lait", quantity: 1, unit: "g", category: "drinks", kcal: 46, referenceQuantity: 100, expiresOn: "2026-12-01" }]));
+    const v1 = await imp(t, t.alice, { format: "diet-tracker/stock@1", items: [{ name: "lait", quantity: 1000, unit: "ml" }] }, "replace");
+    expect([v1.skipped, v1.items[0].unit, v1.items[0].category]).toEqual([[], "ml", undefined]);
+    const id = (await imp(t, t.alice, doc2([{ ...rice, expiresOn: "2026-12-01" }]))).items.find((i: Json) => i.name === "riz").id;
+    await send(t, t.alice, "PATCH", `/api/stock/${id}`, { quantity: 0 });
+    const fresh = await imp(t, t.alice, doc2([{ name: "riz", quantity: 6, unit: "g", expiresOn: "2027-01-05" }]));
+    expect(fresh.items.find((i: Json) => i.name === "riz").expiresOn).toBe("2027-01-05");
+    const undated = await imp(t, t.alice, doc2([{ name: "riz", quantity: 1, unit: "g" }]));
+    expect(undated.items.find((i: Json) => i.name === "riz").expiresOn).toBe("2027-01-05");
+  });
+
+  it("serves the public schemas of both versions", async () => {
+    const t = await people();
+    for (const [url, fmt] of [["/format/stock.schema.json", "stock@1"], ["/format/stock2.schema.json", "stock@2"]] as const) {
+      const r = await t.app.inject(url);
+      expect(r.statusCode).toBe(200);
+      expect(r.body).toContain(`diet-tracker/${fmt}`);
+    }
   });
 });

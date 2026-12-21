@@ -14,7 +14,14 @@ import {
   type PlanRange,
   type PlanEntry,
   type ShoppingResponse,
-  type StockItem,
+  type StockItem2,
+  type AnyStockDoc,
+  STOCK2_FORMAT,
+  defaultPortions,
+  foodSchema,
+  formatIssue,
+  fromZod,
+  type Food,
   type Unit,
   type Missing,
   type Meal,
@@ -22,7 +29,6 @@ import {
   type MealsImportMode,
   type Slot,
   type MealsImportResult,
-  type StockDoc,
   type StockImportResult,
   type StockImportMode,
   type StoredMeal,
@@ -367,14 +373,38 @@ export class UserData {
   // ---- Stock ----
 
   listStock(): StoredStockItem[] {
+    const rows = this.db
+      .prepare(
+        `SELECT s.*, f.category, f.reference_quantity, f.kcal, f.standard_portion, f.min_portion, f.max_portion, f.slots AS food_slots, f.purchase_lot, f.liked AS food_liked
+         FROM stock_items s LEFT JOIN foods f ON f.id = s.food_id AND f.user_id = s.user_id WHERE s.user_id = ?`,
+      )
+      .all(this.userId) as Row[];
     return byName(
-      (this.db.prepare("SELECT * FROM stock_items WHERE user_id = ?").all(this.userId) as Row[]).map((r) => ({
-        id: String(r.id),
-        name: String(r.name),
-        quantity: Number(r.quantity),
-        unit: r.unit as Ingredient["unit"],
-        ...(Number(r.fresh) === 1 ? { fresh: true } : {}),
-      })),
+      rows.map((r) => {
+        const sheet = r.category !== null && r.category !== undefined;
+        const slots = typeof r.food_slots === "string" ? SLOTS.filter((x) => String(r.food_slots).split(",").includes(x)) : [];
+        return {
+          id: String(r.id),
+          name: String(r.name),
+          quantity: Number(r.quantity),
+          unit: r.unit as Ingredient["unit"],
+          ...(Number(r.fresh) === 1 ? { fresh: true } : {}),
+          ...(typeof r.expires_on === "string" ? { expiresOn: r.expires_on } : {}),
+          ...(sheet
+            ? {
+                category: r.category as Food["category"],
+                kcal: Number(r.kcal),
+                referenceQuantity: Number(r.reference_quantity),
+                standardPortion: Number(r.standard_portion),
+                minPortion: Number(r.min_portion),
+                maxPortion: Number(r.max_portion),
+                ...(slots.length ? { slots } : {}),
+                ...(r.purchase_lot !== null ? { purchaseLot: Number(r.purchase_lot) } : {}),
+                ...(Number(r.food_liked) === 1 ? { liked: true } : {}),
+              }
+            : {}),
+        };
+      }),
     );
   }
 
@@ -382,16 +412,89 @@ export class UserData {
     return this.db.prepare("SELECT * FROM stock_items WHERE user_id = ? AND name_key = ?").get(this.userId, key) as Row | undefined;
   }
 
-  private insertStock(item: StockItem) {
-    this.db
-      .prepare("INSERT INTO stock_items (id, user_id, name, name_key, quantity, unit, fresh, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(randomUUID(), this.userId, item.name, normName(item.name), round3(item.quantity), item.unit, item.fresh ? 1 : 0, this.now());
+  private foodRow(key: string): Row | undefined {
+    return this.db.prepare("SELECT * FROM foods WHERE user_id = ? AND name_key = ?").get(this.userId, key) as Row | undefined;
   }
 
-  /** Adds to an existing line; the conservation only changes when it is said. */
-  private addToRow(row: Row, item: StockItem) {
+  /** The sheet of the food with this name, when it is in the same unit as the line. */
+  private foodIdFor(key: string, unit: string): string | null {
+    const f = this.foodRow(key);
+    return f && f.unit === unit ? String(f.id) : null;
+  }
+
+  private insertStock(item: StockItem2, foodId: string | null = this.foodIdFor(normName(item.name), item.unit)) {
+    this.db
+      .prepare("INSERT INTO stock_items (id, user_id, name, name_key, quantity, unit, fresh, expires_on, food_id, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(randomUUID(), this.userId, item.name, normName(item.name), round3(item.quantity), item.unit, item.fresh ? 1 : 0, item.expiresOn ?? null, foodId, this.now());
+  }
+
+  /** Adds to an existing line; the conservation only changes when it is said, and the nearest best-before day wins. */
+  private addToRow(row: Row, item: StockItem2, foodId: string | null = this.foodIdFor(String(row.name_key), String(row.unit))) {
     const fresh = item.fresh === undefined ? Number(row.fresh) : Number(item.fresh);
-    this.db.prepare("UPDATE stock_items SET quantity = ?, fresh = ?, updated_at = ? WHERE id = ? AND user_id = ?").run(round3(Number(row.quantity) + item.quantity), fresh, this.now(), String(row.id), this.userId);
+    // A used-up line (quantity 0) has nothing left that the old date could apply to.
+    const oldDay = Number(row.quantity) > 0 && typeof row.expires_on === "string" ? row.expires_on : undefined;
+    const days = [item.expiresOn, oldDay].filter((d): d is string => d !== undefined);
+    const expires = days.length ? days.reduce((a, b) => (a <= b ? a : b)) : null;
+    this.db
+      .prepare("UPDATE stock_items SET quantity = ?, fresh = ?, expires_on = ?, food_id = COALESCE(?, food_id), updated_at = ? WHERE id = ? AND user_id = ?")
+      .run(round3(Number(row.quantity) + item.quantity), fresh, expires, foodId, this.now(), String(row.id), this.userId);
+  }
+
+  /**
+   * What a stock line says about its food, merged with the sheet already known. `none`: nothing to write. `skip`: the
+   * line is refused, with the reason. A new food needs a category and calories, but only in a `stock@2` document:
+   * a `stock@1` line has no sheet to give and is kept as it is.
+   */
+  private resolveSheet(item: StockItem2, strict: boolean): { skip: string } | { food?: Row; write?: Omit<Food, "name" | "unit"> } {
+    const known = this.foodRow(normName(item.name));
+    const given = item.category !== undefined || item.kcal !== undefined || item.standardPortion !== undefined || item.slots !== undefined || item.purchaseLot !== undefined || item.liked !== undefined;
+    if (!given && !strict) return {}; // a stock@1 line has no sheet to give: kept as it is, linked only if the unit matches
+    if (known && known.unit !== item.unit) return { skip: `fiche déjà enregistrée en ${unitLabel(String(known.unit))}, pas en ${unitLabel(item.unit)} (pas de conversion)` };
+    if (!known && Number((this.db.prepare("SELECT COUNT(*) AS n FROM foods WHERE user_id = ?").get(this.userId) as { n: number }).n) >= MAX_STOCK_ITEMS)
+      return { skip: `trop de fiches d'aliments (${MAX_STOCK_ITEMS} au plus)` };
+    if (!known && (item.category === undefined || item.kcal === undefined || item.referenceQuantity === undefined))
+      return { skip: "première apparition de cet aliment : la catégorie et les calories sont obligatoires (ex. `| légumes | 34 kcal/100 g`)" };
+    if (known && !given) return { food: known };
+    const oldSlots = typeof known?.slots === "string" ? SLOTS.filter((x) => String(known.slots).split(",").includes(x)) : undefined;
+    const referenceQuantity = item.referenceQuantity ?? Number(known!.reference_quantity);
+    const portions =
+      item.standardPortion !== undefined
+        ? item.minPortion !== undefined && item.maxPortion !== undefined
+          ? { standardPortion: item.standardPortion, minPortion: item.minPortion, maxPortion: item.maxPortion }
+          : defaultPortions(item.unit, item.standardPortion)
+        : known
+          ? { standardPortion: Number(known.standard_portion), minPortion: Number(known.min_portion), maxPortion: Number(known.max_portion) }
+          : defaultPortions(item.unit, referenceQuantity);
+    const slots = item.slots ?? oldSlots;
+    const purchaseLot = item.purchaseLot ?? (known && known.purchase_lot !== null ? Number(known.purchase_lot) : undefined);
+    const write = {
+      category: item.category ?? (known!.category as Food["category"]),
+      referenceQuantity,
+      kcal: item.kcal ?? Number(known!.kcal),
+      ...portions,
+      ...(slots?.length ? { slots } : {}),
+      ...(purchaseLot !== undefined ? { purchaseLot } : {}),
+      liked: item.liked ?? (known ? Number(known.liked) === 1 : false),
+    };
+    const checked = foodSchema.safeParse({ ...write, name: item.name, unit: item.unit });
+    if (!checked.success) return { skip: fromZod(checked.error).map(formatIssue).join(" ; ") };
+    return { write, ...(known ? { food: known } : {}) };
+  }
+
+  /** Creates or updates a food sheet, and links the stock line of that name. Returns the sheet id. */
+  private writeFood(item: StockItem2, w: Omit<Food, "name" | "unit">, known: Row | undefined): string {
+    const slots = w.slots?.length ? w.slots.join(",") : null;
+    const id = known ? String(known.id) : randomUUID();
+    if (known)
+      this.db
+        .prepare("UPDATE foods SET name = ?, category = ?, reference_quantity = ?, kcal = ?, standard_portion = ?, min_portion = ?, max_portion = ?, slots = ?, purchase_lot = ?, liked = ?, updated_at = ? WHERE id = ? AND user_id = ?")
+        .run(item.name, w.category, w.referenceQuantity, w.kcal, w.standardPortion, w.minPortion, w.maxPortion, slots, w.purchaseLot ?? null, w.liked ? 1 : 0, this.now(), id, this.userId);
+    else
+      this.db
+        .prepare("INSERT INTO foods (id, user_id, name, name_key, category, unit, reference_quantity, kcal, standard_portion, min_portion, max_portion, slots, purchase_lot, liked, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(id, this.userId, item.name, normName(item.name), w.category, item.unit, w.referenceQuantity, w.kcal, w.standardPortion, w.minPortion, w.maxPortion, slots, w.purchaseLot ?? null, w.liked ? 1 : 0, this.now());
+    this.db.prepare("UPDATE stock_items SET food_id = ? WHERE user_id = ? AND name_key = ? AND unit = ?").run(id, this.userId, normName(item.name), item.unit);
+    return id;
   }
 
   private checkStockSize() {
@@ -399,24 +502,38 @@ export class UserData {
     if (n.n > MAX_STOCK_ITEMS) throw new HttpError(409, "too_many_items");
   }
 
-  /** `replace` erases the current stock first; `add` sums quantities. All or nothing. */
-  importStock(doc: StockDoc, mode: StockImportMode): StockImportResult {
+  /**
+   * `replace` erases the current quantities first (the food sheets stay: calories are never asked twice);
+   * `add` sums quantities. All or nothing, except lines refused one by one with their reason.
+   */
+  importStock(doc: AnyStockDoc, mode: StockImportMode): StockImportResult {
     let added = 0;
     let updated = 0;
     const skipped: { name: string; reason: string }[] = [];
+    const strict = doc.format === STOCK2_FORMAT;
     tx(this.db, () => {
       if (mode === "replace") this.db.prepare("DELETE FROM stock_items WHERE user_id = ?").run(this.userId);
-      for (const item of doc.items) {
+      for (const item of doc.items as StockItem2[]) {
         const row = this.stockRow(normName(item.name));
-        if (!row) {
-          this.insertStock(item);
-          added++;
-        } else if (row.unit !== item.unit) {
+        if (row && row.unit !== item.unit) {
           skipped.push({ name: item.name, reason: `déjà au stock en ${unitLabel(String(row.unit))}, pas en ${unitLabel(item.unit)} (pas de conversion)` });
-        } else if (round3(Number(row.quantity) + item.quantity) > MAX_QUANTITY) {
+          continue;
+        }
+        if (row && round3(Number(row.quantity) + item.quantity) > MAX_QUANTITY) {
           skipped.push({ name: item.name, reason: `le total dépasserait ${MAX_QUANTITY} ${unitLabel(item.unit)}` });
+          continue;
+        }
+        const sheet = this.resolveSheet(item, strict);
+        if ("skip" in sheet) {
+          skipped.push({ name: item.name, reason: sheet.skip });
+          continue;
+        }
+        const foodId = sheet.write ? this.writeFood(item, sheet.write, sheet.food) : sheet.food && sheet.food.unit === item.unit ? String(sheet.food.id) : null;
+        if (!row) {
+          this.insertStock(item, foodId);
+          added++;
         } else {
-          this.addToRow(row, item);
+          this.addToRow(row, item, foodId);
           updated++;
         }
       }
@@ -426,7 +543,7 @@ export class UserData {
   }
 
   /** Adds to a line, or creates it. Another unit for the same ingredient is refused. */
-  addStock(item: StockItem): StoredStockItem[] {
+  addStock(item: StockItem2): StoredStockItem[] {
     tx(this.db, () => {
       const row = this.stockRow(normName(item.name));
       if (!row) this.insertStock(item);

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ingredientSchema, mealSchema, SLOTS, stockItemSchema, UNITS } from "./core";
 import { isDay, isPlanDay, isRangeValid } from "./planner";
+import { stockItem2Schema } from "./stock2";
 
 /** Exchanges between the web app and the server for accounts. Account fields only: never meals or stock. */
 export const roleSchema = z.enum(["admin", "user"]);
@@ -56,7 +57,8 @@ export const deleteMeSchema = z.strictObject({ confirm: z.string() });
 export const storedMealSchema = mealSchema.extend({ id: z.string(), liked: z.boolean() });
 export type StoredMeal = z.infer<typeof storedMealSchema>;
 
-export const storedStockItemSchema = stockItemSchema.extend({ id: z.string() });
+/** A stock line with the sheet of its food when there is one. */
+export const storedStockItemSchema = stockItem2Schema.extend({ id: z.string() });
 export type StoredStockItem = z.infer<typeof storedStockItemSchema>;
 
 /** The documents are checked again by the server (schema and duplicates); this only checks the envelope. */

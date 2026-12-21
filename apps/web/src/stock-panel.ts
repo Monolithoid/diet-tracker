@@ -1,8 +1,11 @@
-import { UNITS, type StoredStockItem, type Unit } from "@diet/shared";
+import { CATEGORY_LABELS, UNITS, type StoredStockItem, type Unit } from "@diet/shared";
 import { addStock, deleteStock, getStock, updateStock } from "./api";
 import { el } from "./dom";
 import { iconButton } from "./icons";
 import { copyButtons, errorText, UNIT_FR } from "./shared-ui";
+
+/** Today in the browser's time zone, written like the best-before dates. */
+const today = () => new Date().toLocaleDateString("sv-SE");
 
 export function mountStockPanel(root: HTMLElement) {
   let items: StoredStockItem[] = [];
@@ -47,9 +50,13 @@ export function mountStockPanel(root: HTMLElement) {
       keeping.value = i.fresh ? "fresh" : "long";
       keeping.onchange = () => void run(() => updateStock(i.id, { fresh: keeping.value === "fresh" }));
       const out = i.quantity <= 0;
-      return el("tr", { class: out ? "lack" : "" }, el("td", {}, i.name, out ? " (épuisé)" : null), el("td", {}, input), el("td", {}, UNIT_FR[i.unit]), el("td", {}, keeping), el("td", { class: "row-actions" }, used, remove));
+      const category = i.category ? CATEGORY_LABELS[i.category] : "—";
+      const kcal = i.kcal !== undefined && i.referenceQuantity !== undefined ? `${i.kcal} kcal / ${i.referenceQuantity} ${UNIT_FR[i.unit]}` : "—";
+      const expired = i.expiresOn !== undefined && i.expiresOn < today();
+      const expiry = i.expiresOn ? (expired ? `${i.expiresOn} (périmé)` : i.expiresOn) : "—";
+      return el("tr", { class: out || expired ? "lack" : "" }, el("td", {}, i.name, out ? " (épuisé)" : null), el("td", {}, category), el("td", {}, input), el("td", {}, UNIT_FR[i.unit]), el("td", {}, kcal), el("td", {}, keeping), el("td", {}, expiry), el("td", { class: "row-actions" }, used, remove));
     });
-    list.replaceChildren(el("table", {}, el("thead", {}, el("tr", {}, ...["Article", "Quantité", "Unité", "Conservation", ""].map((h) => el("th", {}, h)))), el("tbody", {}, ...rows)));
+    list.replaceChildren(el("table", {}, el("thead", {}, el("tr", {}, ...["Article", "Catégorie", "Quantité", "Unité", "Calories", "Conservation", "Péremption", ""].map((h) => el("th", {}, h)))), el("tbody", {}, ...rows)));
     copy.replaceChildren(copyButtons("stock", () => items));
   };
 

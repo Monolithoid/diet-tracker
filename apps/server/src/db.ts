@@ -150,6 +150,30 @@ ALTER TABLE users ADD COLUMN picture TEXT;
   `
 ALTER TABLE stock_items ADD COLUMN fresh INTEGER NOT NULL DEFAULT 0 CHECK (fresh IN (0, 1));
 `,
+  // 11: food sheets (what is told once about a food) and a best-before date on stock lines. A sheet outlives its
+  // stock line (a used-up food stays known). Existing lines have no sheet yet: they are linked by name when one appears.
+  `
+CREATE TABLE foods (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  name_key TEXT NOT NULL,
+  category TEXT NOT NULL CHECK (category IN ('vegetables','starches','proteins','fruits','fats','drinks','supplements')),
+  unit TEXT NOT NULL CHECK (unit IN ('g', 'ml', 'piece')),
+  reference_quantity REAL NOT NULL CHECK (reference_quantity > 0),
+  kcal REAL NOT NULL CHECK (kcal >= 0),
+  standard_portion REAL NOT NULL CHECK (standard_portion > 0),
+  min_portion REAL NOT NULL CHECK (min_portion > 0),
+  max_portion REAL NOT NULL CHECK (max_portion > 0),
+  slots TEXT,
+  purchase_lot REAL CHECK (purchase_lot IS NULL OR purchase_lot > 0),
+  liked INTEGER NOT NULL DEFAULT 0 CHECK (liked IN (0, 1)),
+  updated_at INTEGER NOT NULL,
+  UNIQUE (user_id, name_key)
+);
+ALTER TABLE stock_items ADD COLUMN food_id TEXT REFERENCES foods(id) ON DELETE SET NULL;
+ALTER TABLE stock_items ADD COLUMN expires_on TEXT;
+`,
 ];
 
 /** `upTo` stops after that many migrations: only for tests that check an upgrade from an older database. */
