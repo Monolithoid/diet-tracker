@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { FastifyInstance } from "fastify";
-import { AI_PROMPT_FR, FORMAT_SPEC_MD, mealsJsonSchema, stock2JsonSchema, stockJsonSchema } from "@diet/shared";
+import { AI_PROMPT_FR, FORMAT_SPEC_MD, mealsJsonSchema, settingsJsonSchema, stock2JsonSchema, stockJsonSchema, structuresJsonSchema } from "@diet/shared";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
@@ -15,6 +15,9 @@ export function registerPublicFormat(app: FastifyInstance) {
   app.get("/format/meals.schema.json", async (_req, reply) => reply.headers(headers).type("application/schema+json; charset=utf-8").send(mealsJsonSchema));
   app.get("/format/stock.schema.json", async (_req, reply) => reply.headers(headers).type("application/schema+json; charset=utf-8").send(stockJsonSchema));
   app.get("/format/stock2.schema.json", async (_req, reply) => reply.headers(headers).type("application/schema+json; charset=utf-8").send(stock2JsonSchema));
+
+  app.get("/format/structures.schema.json", async (_req, reply) => reply.headers(headers).type("application/schema+json; charset=utf-8").send(structuresJsonSchema));
+  app.get("/format/settings.schema.json", async (_req, reply) => reply.headers(headers).type("application/schema+json; charset=utf-8").send(settingsJsonSchema));
 
   const script = `
 function part(id) { return document.getElementById(id).textContent; }

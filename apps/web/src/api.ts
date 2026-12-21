@@ -1,4 +1,4 @@
-import type { AdminUser, BuyResponse, DoneResponse, PlanEntry, PlanRange, ShoppingResponse, StockItem, Unit, Slot, SuggestionResponse, MealsDoc, MealsImportResult, Me, AnyStockDoc, StockImportMode, StockImportResult, StoredMeal, StoredStockItem } from "@diet/shared";
+import type { AdminUser, BuyResponse, DoneResponse, PlanEntry, PlanRange, ShoppingResponse, StockItem, Unit, Slot, SuggestionResponse, MealsDoc, MealsImportResult, Me, AnyStockDoc, StockImportMode, StockImportResult, StoredMeal, StoredStockItem, SettingsDoc, SettingsResponse, StructuresDoc } from "@diet/shared";
 
 export class ApiError extends Error {
   constructor(
@@ -66,3 +66,7 @@ export const removePlanEntry = (day: string, slot: Slot) => call<{ ok: true }>("
 export const getShopping = () => call<ShoppingResponse>("GET", "/api/shopping");
 export const checkShopping = (name: string, unit: Unit, checked: boolean) => call<{ ok: true }>("PUT", "/api/shopping/check", { name, unit, checked });
 export const buyChecked = () => call<BuyResponse>("POST", "/api/shopping/buy", {});
+
+export const getSettings = () => call<SettingsResponse>("GET", "/api/settings");
+export const importSettings = (doc: SettingsDoc) => call<SettingsResponse>("POST", "/api/settings/import", { doc });
+export const importStructures = (doc: StructuresDoc) => call<SettingsResponse>("POST", "/api/structures/import", { doc });

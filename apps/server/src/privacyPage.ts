@@ -46,6 +46,7 @@ const TEXTS: Record<Lang, Text> = {
           "- Ton compte Google : adresse e-mail, nom et photo de profil. Ils servent à te reconnaître et à t'afficher dans le menu ; la photo n'est montrée qu'à toi.",
           "- Ton pseudo et ton avatar, si tu en choisis.",
           "- Tes repas, ton stock, ton planning, ta liste de courses cochée et l'historique des repas validés : c'est ce que tu saisis ou importes.",
+          "- Tes budgets de points, ta tolérance et la structure de tes repas, avec les calories de tes aliments : ce sont des données de santé, que toi seul vois.",
           "- Des dates de connexion et de dernière visite, pour la page d'administration.",
           "- Un cookie de session (httpOnly, 30 jours) qui te garde connecté. Le site n'utilise aucun cookie publicitaire ni de mesure d'audience.",
         ],
@@ -53,7 +54,7 @@ const TEXTS: Record<Lang, Text> = {
       {
         h: "Qui y a accès",
         body: [
-          "Toi seul vois tes repas et ton stock. La personne qui administre le site voit les comptes (adresse e-mail, nom, rôle, dates de connexion), jamais le contenu de tes repas ni de ton stock.",
+          "Toi seul vois tes repas et ton stock. La personne qui administre le site voit les comptes (adresse e-mail, nom, rôle, dates de connexion), jamais le contenu de tes repas ni de ton stock, ni tes budgets.",
           "Le contenu de tes repas et de ton stock n'est pas écrit dans les journaux du serveur. Tes données ne sont ni vendues, ni partagées, ni utilisées pour de la publicité.",
         ],
       },
@@ -91,6 +92,7 @@ const TEXTS: Record<Lang, Text> = {
           "- Your Google account: e-mail address, name and profile picture. They are used to recognise you and show you in the menu; the picture is shown to you only.",
           "- Your nickname and avatar, if you choose them.",
           "- Your meals, stock, plan, ticked shopping items and the history of validated meals: whatever you type or import.",
+          "- Your points budgets, tolerance and meal structure, with the calories of your foods: this is health data, and only you can see it.",
           "- Sign-in and last-visit dates, for the administration page.",
           "- A session cookie (httpOnly, 30 days) that keeps you signed in. The site uses no advertising cookies and no analytics.",
         ],
@@ -98,7 +100,7 @@ const TEXTS: Record<Lang, Text> = {
       {
         h: "Who can see it",
         body: [
-          "Only you see your meals and stock. The person who runs the site sees accounts (e-mail address, name, role, sign-in dates), never the content of your meals or stock.",
+          "Only you see your meals and stock. The person who runs the site sees accounts (e-mail address, name, role, sign-in dates), never the content of your meals or stock, nor your budgets.",
           "The content of your meals and stock is not written to the server logs. Your data is not sold, shared or used for advertising.",
         ],
       },

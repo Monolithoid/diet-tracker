@@ -13,6 +13,18 @@ import {
 } from "./core";
 import { fromZod, type FormatIssue } from "./issues";
 import { CATEGORIES, CATEGORY_LABELS, type Category } from "./points";
+import {
+  parseSettingsMarkdown,
+  parseStructuresMarkdown,
+  SETTINGS_FORMAT,
+  settingsDocSchema,
+  settingsToMarkdown,
+  STRUCTURES_FORMAT,
+  structuresDocSchema,
+  structuresToMarkdown,
+  type SettingsDoc,
+  type StructuresDoc,
+} from "./settingsFormat";
 import { isIsoDay, stockDoc2Schema, STOCK2_FORMAT, type StockDoc2, type StockItem2 } from "./stock2";
 
 /**
@@ -21,15 +33,19 @@ import { isIsoDay, stockDoc2Schema, STOCK2_FORMAT, type StockDoc2, type StockIte
  * written as Markdown with fixed fields. One paste box handles both, and both kinds of document.
  */
 export type Source = "json" | "markdown";
-export type Kind = "meals" | "stock";
+export type Kind = "meals" | "stock" | "structures" | "settings";
 export type ParseOk<T> = { ok: true; value: T; source: Source; extracted: boolean };
 export type ParseFail = { ok: false; issues: FormatIssue[]; source?: Source };
 export type ParseResult<T> = ParseOk<T> | ParseFail;
 /** A stock document in either version: `stock@1` is still accepted, as a `stock@2` without sheets. */
 export type AnyStockDoc = StockDoc | StockDoc2;
-export type ImportDoc = { kind: "meals"; doc: MealsDoc } | { kind: "stock"; doc: AnyStockDoc };
+export type ImportDoc =
+  | { kind: "meals"; doc: MealsDoc }
+  | { kind: "stock"; doc: AnyStockDoc }
+  | { kind: "structures"; doc: StructuresDoc }
+  | { kind: "settings"; doc: SettingsDoc };
 
-const KIND_FR: Record<Kind, string> = { meals: "des repas", stock: "du stock" };
+const KIND_FR: Record<Kind, string> = { meals: "des repas", stock: "du stock", structures: "des structures de repas", settings: "des réglages" };
 const fail = (path: string, message: string, source?: Source): ParseFail => ({ ok: false, issues: [{ path, message }], ...(source ? { source } : {}) });
 
 /** Names are compared lower-cased, with spaces collapsed and one Unicode form; accents are kept. */
@@ -61,7 +77,7 @@ export function extractBodies(text: string): Body[] | null {
   if (!trimmed) return null;
   const lead = text.length - text.trimStart().length;
   const raw: Body = { text: trimmed, lineOffset: newlines(text.slice(0, lead)), extracted: false };
-  const startsLikeDocument = trimmed.startsWith("{") || trimmed.startsWith("[") || (trimmed.startsWith("#") && ["repas", "stock"].includes(firstTitle(trimmed)));
+  const startsLikeDocument = trimmed.startsWith("{") || trimmed.startsWith("[") || (trimmed.startsWith("#") && ["repas", "stock", "structures", "reglages"].includes(firstTitle(trimmed)));
   if (startsLikeDocument) return [raw];
 
   const bodies: Body[] = [];
@@ -77,7 +93,7 @@ export function extractBodies(text: string): Body[] | null {
 }
 
 const NOT_FOUND =
-  "aucun document reconnu : le texte doit commencer par `{` (JSON), ou par `# Repas` / `# Stock` (Markdown), éventuellement dans un bloc de code";
+  "aucun document reconnu : le texte doit commencer par `{` (JSON), ou par `# Repas`, `# Stock`, `# Structures` ou `# Réglages` (Markdown), éventuellement dans un bloc de code";
 
 // ---- Checks beyond the schema ----
 
@@ -142,6 +158,8 @@ function kindOfJson(value: unknown): Kind | null {
   const f = typeof value === "object" && value !== null ? (value as { format?: unknown }).format : undefined;
   if (f === MEALS_FORMAT) return "meals";
   if (f === STOCK_FORMAT || f === STOCK2_FORMAT) return "stock";
+  if (f === STRUCTURES_FORMAT) return "structures";
+  if (f === SETTINGS_FORMAT) return "settings";
   return null;
 }
 
@@ -152,6 +170,11 @@ function validate(kind: Kind, value: unknown, source: Source, locate?: (issue: F
     if (!r.success) return { ok: false, issues: map(fromZod(r.error)), source };
     const issues = checkMeals(r.data);
     return issues.length ? { ok: false, issues: map(issues), source } : { ok: true, value: { kind, doc: r.data }, source, extracted: false };
+  }
+  if (kind === "structures" || kind === "settings") {
+    const r = kind === "structures" ? structuresDocSchema.safeParse(value) : settingsDocSchema.safeParse(value);
+    if (!r.success) return { ok: false, issues: map(fromZod(r.error)), source };
+    return { ok: true, value: { kind, doc: r.data } as ImportDoc, source, extracted: false };
   }
   const v2 = typeof value === "object" && value !== null && (value as { format?: unknown }).format === STOCK2_FORMAT;
   const r = v2 ? stockDoc2Schema.safeParse(value) : stockDocSchema.safeParse(value);
@@ -191,7 +214,11 @@ function parseMarkdown(body: string, lineOffset: number): MdResult | ParseFail {
   while (i < lines.length && !lines[i]!.trim()) i++;
   const title = /^#\s+(\S.*)$/.exec((lines[i] ?? "").trim());
   const word = title ? normWord(title[1]!) : "";
-  if (word !== "repas" && word !== "stock") return fail(at(i), "la première ligne doit être `# Repas` ou `# Stock`", "markdown");
+  if (word === "structures" || word === "reglages") {
+    const r = word === "structures" ? parseStructuresMarkdown(lines, i + 1, lineOffset) : parseSettingsMarkdown(lines, i + 1, lineOffset);
+    return { kind: word === "structures" ? "structures" : "settings", ...r };
+  }
+  if (word !== "repas" && word !== "stock") return fail(at(i), "la première ligne doit être `# Repas`, `# Stock`, `# Structures` ou `# Réglages`", "markdown");
   const kind: Kind = word === "repas" ? "meals" : "stock";
 
   const issues: FormatIssue[] = [];
@@ -348,7 +375,7 @@ function parseBody(b: Body): ParseResult<ImportDoc> {
     if (!raw.ok) return raw;
     if (Array.isArray(raw.value)) return fail("", "le document doit être un objet `{ ... }`, pas une liste `[ ... ]`", "json");
     const kind = kindOfJson(raw.value);
-    if (!kind) return fail("format", `valeur attendue : "${MEALS_FORMAT}", "${STOCK_FORMAT}" ou "${STOCK2_FORMAT}"`, "json");
+    if (!kind) return fail("format", `valeur attendue : "${MEALS_FORMAT}", "${STOCK_FORMAT}", "${STOCK2_FORMAT}", "${STRUCTURES_FORMAT}" ou "${SETTINGS_FORMAT}"`, "json");
     const r = validate(kind, raw.value, "json");
     return r.ok ? { ...r, extracted } : r;
   }
@@ -391,6 +418,26 @@ export function parseMeals(text: string): ParseResult<MealsDoc> {
   const r = pick(text, "meals");
   return r.ok && r.value.kind === "meals" ? { ...r, value: r.value.doc } : (r as ParseFail);
 }
+/** The first document of the text that describes meal structures. */
+export function parseStructures(text: string): ParseResult<StructuresDoc> {
+  const r = pick(text, "structures");
+  return r.ok && r.value.kind === "structures" ? { ...r, value: r.value.doc } : (r as ParseFail);
+}
+/** The first document of the text that describes settings. */
+export function parseSettings(text: string): ParseResult<SettingsDoc> {
+  const r = pick(text, "settings");
+  return r.ok && r.value.kind === "settings" ? { ...r, value: r.value.doc } : (r as ParseFail);
+}
+/** Checks a structures or settings document that did not come from text (an API body). */
+export function validateStructuresDoc(value: unknown): ParseResult<StructuresDoc> {
+  const r = validate("structures", value, "json");
+  return r.ok && r.value.kind === "structures" ? { ...r, value: r.value.doc } : (r as ParseFail);
+}
+export function validateSettingsDoc(value: unknown): ParseResult<SettingsDoc> {
+  const r = validate("settings", value, "json");
+  return r.ok && r.value.kind === "settings" ? { ...r, value: r.value.doc } : (r as ParseFail);
+}
+
 /** The first document of the text that describes the stock (the others are ignored). */
 export function parseStock(text: string): ParseResult<AnyStockDoc> {
   const r = pick(text, "stock");
@@ -399,7 +446,7 @@ export function parseStock(text: string): ParseResult<AnyStockDoc> {
 
 // ---- Export ----
 
-export function toJson(doc: MealsDoc | AnyStockDoc): string {
+export function toJson(doc: MealsDoc | AnyStockDoc | StructuresDoc | SettingsDoc): string {
   return JSON.stringify(doc, null, 2);
 }
 
@@ -422,7 +469,9 @@ function stockLine(i: StockItem2): string {
   return [ingLine(i), ...marks].join(" | ");
 }
 
-export function toMarkdown(doc: MealsDoc | AnyStockDoc): string {
+export function toMarkdown(doc: MealsDoc | AnyStockDoc | StructuresDoc | SettingsDoc): string {
+  if (doc.format === STRUCTURES_FORMAT) return structuresToMarkdown(doc);
+  if (doc.format === SETTINGS_FORMAT) return settingsToMarkdown(doc);
   if ("meals" in doc) {
     const blocks = doc.meals.map(
       (m: Meal) => `## ${m.name}\nMoments : ${SLOTS.filter((x) => m.slots.includes(x)).map(slotWord).join(", ")}\n${m.ingredients.map(ingLine).join("\n")}\n`,

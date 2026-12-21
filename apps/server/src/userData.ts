@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { z } from "zod";
 import {
   consume,
   type PlannerStockItem,
@@ -22,6 +23,13 @@ import {
   formatIssue,
   fromZod,
   type Food,
+  DEFAULT_SETTINGS,
+  DEFAULT_STRUCTURES,
+  settingsSchema,
+  structuresSchema,
+  type SettingsDoc,
+  type SettingsResponse,
+  type StructuresDoc,
   type Unit,
   type Missing,
   type Meal,
@@ -368,6 +376,65 @@ export class UserData {
       this.checkStockSize();
     });
     return { bought, skipped };
+  }
+
+  // ---- Settings and structures ----
+
+  /** What is saved, or the defaults. A stored value that no longer passes its schema falls back to the default. */
+  getSettings(): SettingsResponse {
+    const r = this.db.prepare("SELECT * FROM user_settings WHERE user_id = ?").get(this.userId) as Row | undefined;
+    if (!r) return { settings: DEFAULT_SETTINGS, structures: DEFAULT_STRUCTURES };
+    const settings = settingsSchema.safeParse({
+      budgets: { breakfast: Number(r.breakfast_budget), lunch: Number(r.lunch_budget), dinner: Number(r.dinner_budget) },
+      tolerance: Number(r.tolerance),
+      foodsPerSplit: Number(r.foods_per_split),
+    });
+    let structures = DEFAULT_STRUCTURES;
+    try {
+      const parsed = z.strictObject({ breakfast: structuresSchema.shape.breakfast, meal: structuresSchema.shape.meal }).safeParse(JSON.parse(String(r.structures)));
+      if (parsed.success) structures = parsed.data;
+    } catch {
+      // keep the defaults
+    }
+    return { settings: settings.success ? settings.data : DEFAULT_SETTINGS, structures };
+  }
+
+  private writeSettings(s: SettingsResponse) {
+    const { budgets: b } = s.settings;
+    this.db
+      .prepare(
+        `INSERT INTO user_settings (user_id, breakfast_budget, lunch_budget, dinner_budget, tolerance, foods_per_split, structures) VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (user_id) DO UPDATE SET breakfast_budget = excluded.breakfast_budget, lunch_budget = excluded.lunch_budget, dinner_budget = excluded.dinner_budget,
+           tolerance = excluded.tolerance, foods_per_split = excluded.foods_per_split, structures = excluded.structures`,
+      )
+      .run(this.userId, b.breakfast, b.lunch, b.dinner, s.settings.tolerance, s.settings.foodsPerSplit, JSON.stringify(s.structures));
+  }
+
+  /** A field of the document replaces the saved value; a field left out keeps it. */
+  applySettings(doc: SettingsDoc): SettingsResponse {
+    return tx(this.db, () => {
+      const cur = this.getSettings();
+      const next = {
+        settings: {
+          budgets: { ...cur.settings.budgets, ...doc.budgets },
+          tolerance: doc.tolerance ?? cur.settings.tolerance,
+          foodsPerSplit: doc.foodsPerSplit ?? cur.settings.foodsPerSplit,
+        },
+        structures: cur.structures,
+      };
+      this.writeSettings(next);
+      return next;
+    });
+  }
+
+  /** A structure of the document replaces the saved one; one left out keeps it. */
+  applyStructures(doc: StructuresDoc): SettingsResponse {
+    return tx(this.db, () => {
+      const cur = this.getSettings();
+      const next = { settings: cur.settings, structures: { breakfast: doc.structures.breakfast ?? cur.structures.breakfast, meal: doc.structures.meal ?? cur.structures.meal } };
+      this.writeSettings(next);
+      return next;
+    });
   }
 
   // ---- Stock ----

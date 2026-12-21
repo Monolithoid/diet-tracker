@@ -101,7 +101,7 @@ describe("who can reach the data", () => {
     const dir = join(__dirname, "../src");
     const offenders: string[] = [];
     for (const f of readdirSync(dir).filter((n) => n.endsWith(".ts") && !["userData.ts", "db.ts"].includes(n))) {
-      if (/\b(FROM|INTO|UPDATE|JOIN|TABLE)\s+(meals|meal_ingredients|stock_items|meal_log|plan_entries|plan_settings|shopping_checks|foods)\b/i.test(readFileSync(join(dir, f), "utf8"))) offenders.push(f);
+      if (/\b(FROM|INTO|UPDATE|JOIN|TABLE)\s+(meals|meal_ingredients|stock_items|meal_log|plan_entries|plan_settings|shopping_checks|foods|user_settings|meal_log_items)\b/i.test(readFileSync(join(dir, f), "utf8"))) offenders.push(f);
     }
     expect(offenders, "go through UserData instead").toEqual([]);
   });
@@ -962,5 +962,71 @@ describe("food sheets (stock@2)", () => {
       expect(r.statusCode).toBe(200);
       expect(r.body).toContain(`diet-tracker/${fmt}`);
     }
+  });
+});
+
+describe("budgets and structures", () => {
+  const settingsDoc = (extra: object) => ({ format: "diet-tracker/settings@1", ...extra });
+  const post = (t: Awaited<ReturnType<typeof people>>, cookie: string, url: string, doc: unknown) => send(t, cookie, "POST", url, { doc });
+
+  it("starts with the defaults", async () => {
+    const t = await people();
+    const r = (await send(t, t.alice, "GET", "/api/settings")).json() as Json;
+    expect(r.settings).toEqual({ budgets: { breakfast: 8, lunch: 12, dinner: 10 }, tolerance: 10, foodsPerSplit: 3 });
+    expect(r.structures.breakfast.reduce((n: number, e: Json) => n + e.share, 0)).toBe(100);
+  });
+
+  it("a field given replaces the saved value, a field left out keeps it", async () => {
+    const t = await people();
+    await post(t, t.alice, "/api/settings/import", settingsDoc({ budgets: { lunch: 14 } }));
+    const r = (await post(t, t.alice, "/api/settings/import", settingsDoc({ tolerance: 5 }))).json() as Json;
+    expect(r.settings).toEqual({ budgets: { breakfast: 8, lunch: 14, dinner: 10 }, tolerance: 5, foodsPerSplit: 3 });
+    expect(((await send(t, t.alice, "GET", "/api/settings")).json() as Json).settings).toEqual(r.settings);
+  });
+
+  it("replaces one structure and keeps the other", async () => {
+    const t = await people();
+    const mine = [{ category: "fruits", min: 1, max: 2, share: 100 }];
+    const r = (await post(t, t.alice, "/api/structures/import", { format: "diet-tracker/structures@1", structures: { breakfast: mine } })).json() as Json;
+    expect(r.structures.breakfast).toEqual(mine);
+    expect(r.structures.meal.length).toBeGreaterThan(1);
+  });
+
+  it("refuses bad documents with readable problems and saves nothing", async () => {
+    const t = await people();
+    const bad = await post(t, t.alice, "/api/structures/import", { format: "diet-tracker/structures@1", structures: { meal: [{ category: "fruits", min: 1, max: 1, share: 50 }] } });
+    expect(bad.statusCode).toBe(400);
+    expect((bad.json() as Json).detail.join(" ")).toMatch(/somme des parts/);
+    expect((await post(t, t.alice, "/api/settings/import", settingsDoc({ foodsPerSplit: 9 }))).statusCode).toBe(400);
+    expect((await post(t, t.alice, "/api/settings/import", settingsDoc({}))).statusCode).toBe(400);
+    expect((await post(t, t.alice, "/api/settings/import", { format: "diet-tracker/stock@1", items: [] })).statusCode).toBe(400);
+    expect((await send(t, t.alice, "POST", "/api/settings/import", { doc: settingsDoc({ tolerance: 5 }), extra: 1 })).statusCode).toBe(400);
+    expect(((await send(t, t.alice, "GET", "/api/settings")).json() as Json).settings.tolerance).toBe(10);
+  });
+
+  it("belongs to one person, needs a session, and goes with the account", async () => {
+    const t = await people();
+    await post(t, t.alice, "/api/settings/import", settingsDoc({ budgets: { dinner: 20 } }));
+    expect(((await send(t, t.bob, "GET", "/api/settings")).json() as Json).settings.budgets.dinner).toBe(10);
+    for (const [m, u] of [["GET", "/api/settings"], ["POST", "/api/settings/import"], ["POST", "/api/structures/import"]]) expect((await t.app.inject({ method: m, url: u } as never)).statusCode).toBe(401);
+    const id = (t.db.prepare("SELECT user_id FROM user_settings").get() as { user_id: string }).user_id;
+    t.db.prepare("DELETE FROM users WHERE id = ?").run(id);
+    expect(t.db.prepare("SELECT COUNT(*) AS n FROM user_settings").get()).toEqual({ n: 0 });
+  });
+
+  it("a stored value that no longer passes its schema falls back to the defaults", async () => {
+    const t = await people();
+    await post(t, t.alice, "/api/settings/import", settingsDoc({ tolerance: 5 }));
+    t.db.prepare("UPDATE user_settings SET structures = 'not json'").run();
+    const r = (await send(t, t.alice, "GET", "/api/settings")).json() as Json;
+    expect(r.settings.tolerance).toBe(5);
+    expect(r.structures.breakfast).toHaveLength(5);
+  });
+
+  it("the budgets are not on the admin's pages", async () => {
+    const t = await people();
+    await post(t, t.alice, "/api/settings/import", settingsDoc({ budgets: { lunch: 77 } }));
+    const users = await send(t, t.admin, "GET", "/api/admin/users");
+    expect(users.body).not.toMatch(/budget|tolerance|structures/i);
   });
 });

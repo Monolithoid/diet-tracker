@@ -13,7 +13,7 @@ describe("database", () => {
     a.close();
     const b = openDb(path);
     expect(b.prepare("SELECT email FROM users").all()).toEqual([{ email: "a@example.test" }]);
-    expect(b.prepare("PRAGMA user_version").get()).toEqual({ user_version: 11 }); // all migrations, once
+    expect(b.prepare("PRAGMA user_version").get()).toEqual({ user_version: 12 }); // all migrations, once
     b.close();
   });
 
@@ -75,6 +75,25 @@ describe("migration 11 (food sheets)", () => {
     now.prepare("DELETE FROM foods").run(); // a sheet removed never removes the stock line
     expect(now.prepare("SELECT food_id FROM stock_items").get()).toEqual({ food_id: null });
     expect(() => now.prepare("INSERT INTO foods (id, user_id, name, name_key, category, unit, reference_quantity, kcal, standard_portion, min_portion, max_portion, updated_at) VALUES ('f2', 'u1', 'x', 'x', 'sweets', 'g', 1, 1, 1, 1, 1, 1)").run()).toThrow();
+    now.close();
+  });
+});
+
+describe("migration 12 (settings, exact meals, origin)", () => {
+  it("keeps the meals of version 11 as legacy and starts without settings", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "diet-db-")), "diet.db");
+    const old = openDb(path, 11);
+    old.prepare("INSERT INTO users (id, email, created_at) VALUES ('u1', 'a@example.test', 1)").run();
+    old.prepare("INSERT INTO meals (id, user_id, name, name_key, lunch, dinner, created_at, updated_at) VALUES ('m1', 'u1', 'Riz', 'riz', 1, 0, 1, 1)").run();
+    old.prepare("INSERT INTO meal_log (id, user_id, meal_name, name_key, slot, day, done_at) VALUES ('l1', 'u1', 'Riz', 'riz', 'lunch', '2026-12-16', 1)").run();
+    old.close();
+    const now = openDb(path);
+    expect(now.prepare("SELECT origin FROM meals").all()).toEqual([{ origin: "legacy" }]);
+    expect(now.prepare("SELECT COUNT(*) AS n FROM user_settings").get()).toEqual({ n: 0 });
+    now.prepare("INSERT INTO meal_log_items (user_id, log_id, position, name, name_key, category, quantity, unit, points) VALUES ('u1', 'l1', 0, 'riz', 'riz', 'starches', 80, 'g', 5.6)").run();
+    expect(() => now.prepare("UPDATE meals SET origin = 'generated'").run()).toThrow();
+    now.prepare("DELETE FROM meal_log").run(); // the exact meal follows its journal line
+    expect(now.prepare("SELECT COUNT(*) AS n FROM meal_log_items").get()).toEqual({ n: 0 });
     now.close();
   });
 });

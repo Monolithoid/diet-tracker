@@ -174,6 +174,35 @@ CREATE TABLE foods (
 ALTER TABLE stock_items ADD COLUMN food_id TEXT REFERENCES foods(id) ON DELETE SET NULL;
 ALTER TABLE stock_items ADD COLUMN expires_on TEXT;
 `,
+  // 12: the points budgets and meal structures of one person (health data), the exact meals eaten, and where a
+  // meal comes from. The last migration of the generated-meals work: the later steps only change code, so a
+  // revert of one of them still starts on this database.
+  `
+CREATE TABLE user_settings (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  breakfast_budget INTEGER NOT NULL CHECK (breakfast_budget BETWEEN 1 AND 200),
+  lunch_budget INTEGER NOT NULL CHECK (lunch_budget BETWEEN 1 AND 200),
+  dinner_budget INTEGER NOT NULL CHECK (dinner_budget BETWEEN 1 AND 200),
+  tolerance REAL NOT NULL CHECK (tolerance BETWEEN 0 AND 50),
+  foods_per_split INTEGER NOT NULL CHECK (foods_per_split BETWEEN 2 AND 4),
+  structures TEXT NOT NULL
+);
+CREATE TABLE meal_log_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  log_id TEXT NOT NULL REFERENCES meal_log(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  name_key TEXT NOT NULL,
+  category TEXT CHECK (category IS NULL OR category IN ('vegetables','starches','proteins','fruits','fats','drinks','supplements')),
+  quantity REAL NOT NULL,
+  unit TEXT NOT NULL CHECK (unit IN ('g', 'ml', 'piece')),
+  points REAL NOT NULL
+);
+CREATE INDEX meal_log_items_log ON meal_log_items(log_id);
+CREATE INDEX meal_log_items_user ON meal_log_items(user_id, name_key);
+ALTER TABLE meals ADD COLUMN origin TEXT NOT NULL DEFAULT 'legacy' CHECK (origin IN ('legacy', 'liked'));
+`,
 ];
 
 /** `upTo` stops after that many migrations: only for tests that check an upgrade from an older database. */
