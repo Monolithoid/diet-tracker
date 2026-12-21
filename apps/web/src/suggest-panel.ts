@@ -77,7 +77,7 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
   const ingredientRow = (p: Proposal, i: Proposal["items"][number]) => {
     const row = el("li", {}, `${qty(i)} ${i.name} `, el("small", { class: "note" }, `${CATEGORY_LABELS[i.category]} · ${pts(i.points)}`));
     if (p.kind === "liked") return row; // a liked recipe keeps its quantities
-    const swap = iconButton("next", `Remplacer ${i.name}`, { cls: "ghost" });
+    const swap = iconButton("die", `Remplacer ${i.name}`, { cls: "ghost" });
     const options = el("span", { class: "swap" });
     swap.onclick = async () => {
       // What the click was about: the answer is only used if the list is still the same one (slot, "done", other proposal).
