@@ -69,15 +69,11 @@ export const storedStockItemSchema = stockItem2Schema.extend({ id: z.string() })
 export type StoredStockItem = z.infer<typeof storedStockItemSchema>;
 
 /** The documents are checked again by the server (schema and duplicates); this only checks the envelope. */
-export const importMealsBodySchema = z.strictObject({ doc: z.unknown(), mode: z.enum(["replace", "add"]) });
-/** One meal, written like an import document (exactly one meal in it). */
-export const updateMealBodySchema = z.strictObject({ doc: z.unknown() });
 export const likeBodySchema = z.strictObject({ liked: z.boolean() });
 /** `sheets`: only the food sheets are written; quantities, dates and conservation are left as they are. */
 export const importStockBodySchema = z.strictObject({ doc: z.unknown(), mode: z.enum(["replace", "add", "sheets"]) });
 /** `add` keeps what is already there; `replace` erases it first. Same two modes for meals and stock. */
 export type StockImportMode = "replace" | "add";
-export type MealsImportMode = StockImportMode;
 export type StockSheetsMode = StockImportMode | "sheets";
 
 export const addStockBodySchema = stockItemSchema;
@@ -86,14 +82,6 @@ export const patchStockBodySchema = z
   .strictObject({ quantity: z.number().min(0).max(100000).optional(), fresh: z.boolean().optional() })
   .refine((b) => b.quantity !== undefined || b.fresh !== undefined, "rien à changer");
 
-export interface MealsImportResult {
-  created: number;
-  /** `replace`: how many meals were erased first. */
-  removed: number;
-  /** `add`: pasted meals whose name already exists; the existing one is left untouched. */
-  skipped: { name: string; reason: string }[];
-  meals: StoredMeal[];
-}
 export interface StockImportResult {
   added: number;
   updated: number;

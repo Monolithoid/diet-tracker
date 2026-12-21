@@ -86,7 +86,7 @@ export function mountStockPanel(root: HTMLElement) {
 
   root.append(
     el("h1", {}, "Stock"),
-    el("p", { class: "note" }, "Ce que tu as. Un article à 0 reste dans la liste, en rouge (épuisé) ; « Épuisé » met un article à 0 d'un clic ; la corbeille le supprime. Ajouter un article déjà présent additionne les quantités. Les articles épuisés ne sont pas copiés. Marque « Frais » ce qui se garde peu : les repas qui l'utilisent sont proposés en premier (surgelé, conserve et sec restent en longue conservation)."),
+    el("p", { class: "note" }, "Ce que tu as. Un article à 0 reste dans la liste, en rouge (épuisé) ; « Épuisé » met un article à 0 d'un clic ; la corbeille le supprime. Ajouter un article déjà présent additionne les quantités. Les articles épuisés ne sont pas copiés. Marque « Frais » ce qui se garde peu : les repas composés l'utilisent en premier (surgelé, conserve et sec restent en longue conservation)."),
     form,
     message,
     list,

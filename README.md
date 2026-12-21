@@ -1,18 +1,18 @@
 # diet-tracker
 
-A small website that suggests what to eat for lunch or dinner based on what you have in
-stock, and tells you what to buy.
+A small website that composes meals from what you have in stock and a budget of points
+(1 point = 50 kcal), and tells you what to buy.
 
-Three tabs: **Meals** (lunch or dinner depending on the time of day), **Stock**, and
-**Shopping list**. Meals and stock are imported by copy/paste in a strict JSON format,
-which an AI assistant can produce after asking you a few questions. A public page
-describes that format so any assistant can read it.
+Tabs: **Meals** (a proposal for breakfast, lunch or dinner, within the budget and the structure
+of the meal; recipes you liked come first), **Stock** (with a food sheet per food: category,
+calories, portions, best-before date), **Sheets** (completes the missing food sheets), **Shopping
+list** (for the meals of a chosen range: need in points per category, minus the stock, spread over a
+few foods), **Import** and **Settings** (points budgets, tolerance, meal structure). The stock, the
+structures and the settings are imported by copy/paste in a strict JSON or Markdown format, which an
+AI assistant can produce after asking you a few questions. A public page describes that format so any
+assistant can read it. There is no meal import any more: meals are generated.
 
-**Status:** early stage. Available now: sign-in with Google (guest list), an administration page
-(accounts and activity only), the import formats (JSON and Markdown) with a paste-and-preview page,
-and the public format page. Meals and stock are not stored yet.
-
-Meal suggestions are general ideas, not medical or nutritional advice.
+Meal proposals are general ideas, not medical or nutritional advice.
 
 ## Public format page
 
@@ -20,7 +20,7 @@ The server publishes, without sign-in and without any user data:
 
 - `/format`: readable page with a ready-to-copy prompt for an AI assistant;
 - `/format.md`: the specification as plain text;
-- `/format/meals.schema.json`, `/format/stock.schema.json` (`stock@1`), `/format/stock2.schema.json` (`stock@2`: food sheets with category, calories, portions and best-before date): JSON Schemas. `/format/structures.schema.json`, `/format/settings.schema.json`: meal structures and settings (points budgets).
+- `/format/stock.schema.json` (`stock@1`), `/format/stock2.schema.json` (`stock@2`: food sheets with category, calories, portions and best-before date): JSON Schemas. `/format/structures.schema.json`, `/format/settings.schema.json`: meal structures and settings (points budgets).
 
 The examples in the specification are parsed by the tests, so they cannot go stale.
 

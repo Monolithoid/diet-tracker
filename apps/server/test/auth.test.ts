@@ -104,7 +104,7 @@ describe("sessions", () => {
     const { app } = await makeApp();
     for (const url of ["/api/me", "/api/admin/users"]) expect((await app.inject(url)).statusCode).toBe(401);
     expect((await app.inject("/api/anything")).statusCode).toBe(404); // no such route: nothing to protect
-    for (const url of ["/healthz", "/format", "/format.md", "/format/meals.schema.json"]) expect((await app.inject(url)).statusCode).toBe(200);
+    for (const url of ["/healthz", "/format", "/format.md", "/format/stock2.schema.json"]) expect((await app.inject(url)).statusCode).toBe(200);
     expect((await app.inject({ url: "/api/me", headers: { cookie: "__Host-dt_session=forged" } })).statusCode).toBe(401);
   });
 

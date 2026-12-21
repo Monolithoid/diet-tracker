@@ -18,14 +18,19 @@ describe("public format pages", () => {
     expect(r.body).toBe(FORMAT_SPEC_MD);
   });
 
-  it("serves both JSON Schemas", async () => {
+  it("serves the JSON Schemas of the stock, and no longer the meals one", async () => {
     const app = await build();
-    for (const name of ["meals", "stock"]) {
+    for (const name of ["stock", "stock2", "structures", "settings"]) {
       const r = await app.inject(`/format/${name}.schema.json`);
       expect(r.statusCode).toBe(200);
       expect(r.headers["content-type"]).toContain("application/schema+json");
       expect(r.json().additionalProperties).toBe(false);
     }
+  });
+
+  it("the meals schema is gone", async () => {
+    const app = await build();
+    expect((await app.inject("/format/meals.schema.json")).statusCode).toBe(404);
   });
 
   it("serves the readable page with a strict CSP and escaped content", async () => {

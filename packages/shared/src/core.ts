@@ -45,5 +45,4 @@ export const stockDocSchema = z.strictObject({
 });
 export type StockDoc = z.infer<typeof stockDocSchema>;
 
-export const mealsJsonSchema = z.toJSONSchema(mealsDocSchema);
 export const stockJsonSchema = z.toJSONSchema(stockDocSchema);

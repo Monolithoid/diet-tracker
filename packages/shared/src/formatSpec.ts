@@ -1,4 +1,4 @@
-import { MEALS_FORMAT, STOCK_FORMAT, type MealsDoc, type StockDoc } from "./core";
+import { STOCK_FORMAT, type StockDoc } from "./core";
 import { CATEGORIES, CATEGORY_LABELS } from "./points";
 import { STOCK2_FORMAT, type StockDoc2 } from "./stock2";
 import { DEFAULT_STRUCTURES } from "./structures";
@@ -7,38 +7,6 @@ import { DEFAULT_SETTINGS } from "./settings";
 import { toJson, toMarkdown } from "./format";
 
 /** Invented examples (never a real person's meals or pantry). The tests parse them, so they cannot go stale. */
-export const exampleMeals: MealsDoc = {
-  format: MEALS_FORMAT,
-  meals: [
-    {
-      name: "Riz sauté aux légumes",
-      slots: ["lunch", "dinner"],
-      ingredients: [
-        { name: "riz", quantity: 80, unit: "g" },
-        { name: "œuf", quantity: 2, unit: "piece" },
-        { name: "carotte", quantity: 1, unit: "piece" },
-        { name: "huile d'olive", quantity: 10, unit: "ml" },
-      ],
-    },
-    {
-      name: "Flocons d'avoine au lait",
-      slots: ["breakfast"],
-      ingredients: [
-        { name: "flocons d'avoine", quantity: 50, unit: "g" },
-        { name: "lait", quantity: 200, unit: "ml" },
-      ],
-    },
-    {
-      name: "Omelette et salade",
-      slots: ["dinner"],
-      ingredients: [
-        { name: "œuf", quantity: 3, unit: "piece" },
-        { name: "salade verte", quantity: 100, unit: "g" },
-      ],
-    },
-  ],
-};
-
 export const exampleStock: StockDoc = {
   format: STOCK_FORMAT,
   items: [
@@ -63,7 +31,6 @@ export const exampleStock2: StockDoc2 = {
 export const exampleStructures: StructuresDoc = { format: STRUCTURES_FORMAT, structures: DEFAULT_STRUCTURES };
 export const exampleSettings: SettingsDoc = { format: SETTINGS_FORMAT, budgets: DEFAULT_SETTINGS.budgets, tolerance: DEFAULT_SETTINGS.tolerance, foodsPerSplit: DEFAULT_SETTINGS.foodsPerSplit };
 
-export const exampleMealsMarkdown = toMarkdown(exampleMeals);
 export const exampleStockMarkdown = toMarkdown(exampleStock);
 export const exampleStock2Markdown = toMarkdown(exampleStock2);
 export const exampleStructuresMarkdown = toMarkdown(exampleStructures);
@@ -72,42 +39,23 @@ export const exampleSettingsMarkdown = toMarkdown(exampleSettings);
 /** The text an AI is asked to read: it explains both formats, with the examples above. */
 export const FORMAT_SPEC_MD = `# Format d'import — diet-tracker
 
-Ce document décrit comment écrire **des repas** et **un stock** (avec la fiche de chaque aliment), et facultativement **des structures de repas** et **des réglages** pour les coller dans le site.
+Ce document décrit comment écrire **un stock** (avec la fiche de chaque aliment), et facultativement **des structures de repas** et **des réglages** pour les coller dans le site.
+Le site compose lui-même les repas à partir du stock et d'un budget de points : il n'y a plus de repas à importer.
 Il y a deux écritures équivalentes : **JSON** (référence) et **Markdown**. Le site reconnaît
-tout seul laquelle est utilisée, et si le texte décrit des repas ou du stock.
+tout seul laquelle est utilisée, et si le texte décrit du stock, des structures ou des réglages.
 
 ## Règles communes
 
-- Une seule unité par ingrédient, parmi : \`g\` (grammes), \`ml\` (millilitres), \`piece\` (Markdown : \`pièce\`).
+- Une seule unité par article, parmi : \`g\` (grammes), \`ml\` (millilitres), \`piece\` (Markdown : \`pièce\`).
   Pas d'autre unité (en Markdown, écris un espace entre la quantité et l'unité : \`80 g\`, pas \`80g\`) : convertis avant d'écrire (1 cuillère à soupe d'huile = 15 ml, 1 boîte de
   400 g = 400 g, une gousse d'ail = 1 pièce).
 - Une quantité est un nombre entre 0,001 et 100000 (point ou virgule décimale en Markdown, sans notation scientifique).
-- Un nom tient sur **une seule ligne** (pas de retour à la ligne), 80 caractères au plus pour un ingrédient, 100 pour un repas.
-- Limites : 60 ingrédients par repas, 500 repas, 1000 articles de stock.
-- Le **même ingrédient s'écrit de la même façon** (même nom, même unité) dans les repas et dans le
-  stock ; le site compare les noms sans tenir compte des majuscules ni des espaces en trop.
-- Un ingrédient ne doit apparaître qu'une fois par repas, et une fois dans le stock : additionne les quantités.
-- Un repas a au moins un moment (\`petit-déjeuner\`, \`midi\`, \`soir\`, ou plusieurs) et au moins un ingrédient.
+- Un nom tient sur **une seule ligne** (pas de retour à la ligne), 80 caractères au plus.
+- Limite : 1000 articles de stock.
+- Un article ne doit apparaître qu'une fois dans le stock (les noms sont comparés sans tenir compte des majuscules ni des espaces en trop) : additionne les quantités.
 - Aucun champ ni aucune ligne en plus de ceux décrits ici : le site refuse ce qu'il ne connaît pas
   et indique la ligne ou le champ en cause.
 - Écris le document seul, dans un bloc de code, sans phrase à l'intérieur.
-
-## Repas — JSON
-
-Champ \`format\` : \`${MEALS_FORMAT}\`. \`slots\` : \`breakfast\` (petit-déjeuner), \`lunch\` (midi) et/ou \`dinner\` (soir).
-
-\`\`\`json
-${toJson(exampleMeals)}
-\`\`\`
-
-## Repas — Markdown
-
-Première ligne \`# Repas\`. Un titre \`## Nom du repas\` par repas, puis une ligne
-\`Moments : midi, soir\` (ou \`petit-déjeuner\`, \`midi\`, \`soir\`, seuls ou à plusieurs), puis une ligne \`- quantité unité nom\` par ingrédient.
-
-\`\`\`markdown
-${exampleMealsMarkdown.trimEnd()}
-\`\`\`
 
 ## Stock — JSON (\`stock@2\`)
 
@@ -181,19 +129,18 @@ Plusieurs documents (\`# Stock\`, \`# Structures\`, \`# Réglages\`…) peuvent 
 
 ## Schémas JSON
 
-- Repas : \`/format/meals.schema.json\`
 - Stock : \`/format/stock2.schema.json\` (\`stock@2\`) et \`/format/stock.schema.json\` (\`stock@1\`)
 - Structures : \`/format/structures.schema.json\` ; réglages : \`/format/settings.schema.json\`
 
 ## Avertissement
 
-Les repas proposés sont des idées générales, pas un avis médical ou diététique.
+Les repas proposés par le site sont des idées générales, pas un avis médical ou diététique.
 `;
 
 /** What to give to an AI so it asks questions, then writes the documents. */
-export const AI_PROMPT_FR = `Tu m'aides à préparer mes repas et mon stock pour un site de suivi alimentaire.
+export const AI_PROMPT_FR = `Tu m'aides à préparer mon stock pour un site qui compose des repas à partir de ce que j'ai.
 
-1. Pose-moi tes questions une par une, en attendant ma réponse à chacune : mes repas habituels du petit-déjeuner, du midi et du soir, mes contraintes (allergies, régime, aliments évités), les quantités par portion, et le contenu de mon placard, de mon frigo et de mon congélateur.
-2. Quand tu as assez d'informations, écris deux documents, chacun seul dans son bloc de code : d'abord les repas, puis le stock, exactement au format décrit dans la spécification qui t'est fournie, en texte à la suite de ce message ou à l'adresse indiquée (JSON ou Markdown, au choix, le même pour les deux). Si tu ne peux pas lire la spécification, dis-le-moi au lieu d'inventer un format.
-3. Utilise uniquement les unités g, ml et pièce : convertis les cuillères, les boîtes et les sachets. Écris chaque ingrédient de la même façon dans les repas et dans le stock. Dans le stock, indique ce qui est frais (pas ce qui est surgelé, en conserve ou sec) et la date de péremption si elle existe. Pour chaque aliment, donne sa catégorie et ses calories (par 100 g, 100 ml ou pièce), ainsi que la portion d'un repas, comme le décrit la spécification ; si tu ne connais pas une valeur, demande-la-moi au lieu de l'inventer.
+1. Pose-moi tes questions une par une, en attendant ma réponse à chacune : mes habitudes aux petit-déjeuner, midi et soir, mes contraintes (allergies, régime, aliments évités), les quantités par portion, et le contenu de mon placard, de mon frigo et de mon congélateur.
+2. Quand tu as assez d'informations, écris le stock dans un bloc de code (et, seulement si je le demande, mes structures de repas ou mes réglages dans leur propre bloc), exactement au format décrit dans la spécification qui t'est fournie, en texte à la suite de ce message ou à l'adresse indiquée (JSON ou Markdown, au choix). Si tu ne peux pas lire la spécification, dis-le-moi au lieu d'inventer un format.
+3. Utilise uniquement les unités g, ml et pièce : convertis les cuillères, les boîtes et les sachets. Dans le stock, indique ce qui est frais (pas ce qui est surgelé, en conserve ou sec) et la date de péremption si elle existe. Pour chaque aliment, donne sa catégorie et ses calories (par 100 g, 100 ml ou pièce), ainsi que la portion d'un repas, comme le décrit la spécification ; si tu ne connais pas une valeur, demande-la-moi au lieu de l'inventer.
 4. Ne donne aucun conseil médical : des idées de repas seulement.`;

@@ -45,7 +45,7 @@ const TEXTS: Record<Lang, Text> = {
         body: [
           "- Ton compte Google : adresse e-mail, nom et photo de profil. Ils servent à te reconnaître et à t'afficher dans le menu ; la photo n'est montrée qu'à toi.",
           "- Ton pseudo et ton avatar, si tu en choisis.",
-          "- Tes repas, ton stock, ton planning, ta liste de courses cochée et l'historique des repas validés : c'est ce que tu saisis ou importes.",
+          "- Ton stock (avec la fiche de chaque aliment), les recettes que tu as aimées, la plage de repas de tes courses, ta liste de courses cochée et l'historique des repas validés (quantités et points) : c'est ce que tu saisis, importes ou valides.",
           "- Tes budgets de points, ta tolérance et la structure de tes repas, avec les calories de tes aliments : ce sont des données de santé, que toi seul vois.",
           "- Des dates de connexion et de dernière visite, pour la page d'administration.",
           "- Un cookie de session (httpOnly, 30 jours) qui te garde connecté. Le site n'utilise aucun cookie publicitaire ni de mesure d'audience.",
@@ -64,7 +64,7 @@ const TEXTS: Record<Lang, Text> = {
       },
       {
         h: "Supprimer tes données",
-        body: ["Dans Réglages, « Supprimer mon compte » efface ton compte et tout ce qui y est lié (repas, stock, planning, historique, sessions) immédiatement et définitivement. Les sauvegardes éventuelles de l'hébergeur peuvent conserver une copie un temps limité."],
+        body: ["Dans Réglages, « Supprimer mon compte » efface ton compte et tout ce qui y est lié (repas, stock, courses, historique, sessions) immédiatement et définitivement. Les sauvegardes éventuelles de l'hébergeur peuvent conserver une copie un temps limité."],
       },
       {
         h: "Pas un avis médical",
@@ -91,7 +91,7 @@ const TEXTS: Record<Lang, Text> = {
         body: [
           "- Your Google account: e-mail address, name and profile picture. They are used to recognise you and show you in the menu; the picture is shown to you only.",
           "- Your nickname and avatar, if you choose them.",
-          "- Your meals, stock, plan, ticked shopping items and the history of validated meals: whatever you type or import.",
+          "- Your stock (with the sheet of each food), the recipes you liked, the range of meals of your shopping list, your ticked shopping items and the history of validated meals (quantities and points): whatever you type, import or validate.",
           "- Your points budgets, tolerance and meal structure, with the calories of your foods: this is health data, and only you can see it.",
           "- Sign-in and last-visit dates, for the administration page.",
           "- A session cookie (httpOnly, 30 days) that keeps you signed in. The site uses no advertising cookies and no analytics.",
@@ -110,7 +110,7 @@ const TEXTS: Record<Lang, Text> = {
       },
       {
         h: "Deleting your data",
-        body: ["In Settings, “Delete my account” erases your account and everything attached to it (meals, stock, plan, history, sessions) immediately and permanently. Backups kept by the hosting provider, if any, may hold a copy for a limited time."],
+        body: ["In Settings, “Delete my account” erases your account and everything attached to it (meals, stock, shopping, history, sessions) immediately and permanently. Backups kept by the hosting provider, if any, may hold a copy for a limited time."],
       },
       {
         h: "Not medical advice",
