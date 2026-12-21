@@ -32,6 +32,7 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
       data = r;
       proposals = r.proposals;
       index = 0;
+      eaten = r.eaten ?? null; // noted from another session (or this one): shown as done
       if (!keepOnError) message.replaceChildren();
     } catch (e) {
       if (n !== seq) return;
