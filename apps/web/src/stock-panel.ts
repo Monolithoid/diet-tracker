@@ -20,6 +20,8 @@ export function mountStockPanel(root: HTMLElement) {
       render();
     } catch (e) {
       message.textContent = errorText(e);
+      // Whatever refused the change (stale value, line gone...): show what is really there now.
+      items = await getStock().then((r) => r.items, () => items);
       render();
     }
   };
@@ -38,12 +40,12 @@ export function mountStockPanel(root: HTMLElement) {
           input.value = String(i.quantity);
           return;
         }
-        void run(() => updateStock(i.id, { quantity: Number(input.value) }));
+        void run(() => updateStock(i.id, { quantity: Number(input.value), expectedQuantity: i.quantity }));
       };
       const used = el("button", { type: "button", class: "ghost" }, "Épuisé");
       used.title = "Mettre à 0 : l'article reste dans la liste";
       used.disabled = i.quantity <= 0;
-      used.onclick = () => void run(() => updateStock(i.id, { quantity: 0 }));
+      used.onclick = () => void run(() => updateStock(i.id, { quantity: 0, expectedQuantity: i.quantity }));
       const remove = iconButton("trash", `Retirer ${i.name} de la liste`, { cls: "ghost bad" });
       remove.onclick = () => void run(() => deleteStock(i.id));
       const keeping = el("select", { ariaLabel: `Conservation de ${i.name}` }, el("option", { value: "long" }, "Longue conservation"), el("option", { value: "fresh" }, "Frais"));
