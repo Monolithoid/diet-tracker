@@ -1,4 +1,4 @@
-import { CATEGORY_LABELS, UNITS, type StoredStockItem, type Unit } from "@diet/shared";
+import { CATEGORY_LABELS, missingSheets, UNITS, type StoredStockItem, type Unit } from "@diet/shared";
 import { addStock, deleteStock, getStock, updateStock } from "./api";
 import { el } from "./dom";
 import { iconButton } from "./icons";
@@ -57,7 +57,11 @@ export function mountStockPanel(root: HTMLElement) {
       return el("tr", { class: out || expired ? "lack" : "" }, el("td", {}, i.name, out ? " (épuisé)" : null), el("td", {}, category), el("td", {}, input), el("td", {}, UNIT_FR[i.unit]), el("td", {}, kcal), el("td", {}, keeping), el("td", {}, expiry), el("td", { class: "row-actions" }, used, remove));
     });
     list.replaceChildren(el("table", {}, el("thead", {}, el("tr", {}, ...["Article", "Catégorie", "Quantité", "Unité", "Calories", "Conservation", "Péremption", ""].map((h) => el("th", {}, h)))), el("tbody", {}, ...rows)));
-    copy.replaceChildren(copyButtons("stock", () => items));
+    const lacking = missingSheets(items).length;
+    copy.replaceChildren(
+      ...(lacking ? [el("p", { class: "note" }, `${lacking} article(s) sans fiche. `, el("a", { href: "#sheets" }, "Compléter les fiches"))] : []),
+      copyButtons("stock", () => items),
+    );
   };
 
   const name = el("input", { type: "text", required: true, maxLength: 80, placeholder: "article (ex. riz)", ariaLabel: "Nom de l'article", autocomplete: "off" });

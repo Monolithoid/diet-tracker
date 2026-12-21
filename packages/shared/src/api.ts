@@ -68,10 +68,12 @@ export const importMealsBodySchema = z.strictObject({ doc: z.unknown(), mode: z.
 /** One meal, written like an import document (exactly one meal in it). */
 export const updateMealBodySchema = z.strictObject({ doc: z.unknown() });
 export const likeBodySchema = z.strictObject({ liked: z.boolean() });
-export const importStockBodySchema = z.strictObject({ doc: z.unknown(), mode: z.enum(["replace", "add"]) });
+/** `sheets`: only the food sheets are written; quantities, dates and conservation are left as they are. */
+export const importStockBodySchema = z.strictObject({ doc: z.unknown(), mode: z.enum(["replace", "add", "sheets"]) });
 /** `add` keeps what is already there; `replace` erases it first. Same two modes for meals and stock. */
 export type StockImportMode = "replace" | "add";
 export type MealsImportMode = StockImportMode;
+export type StockSheetsMode = StockImportMode | "sheets";
 
 export const addStockBodySchema = stockItemSchema;
 /** A new quantity (0 keeps the line, used up), a new conservation, or both. */

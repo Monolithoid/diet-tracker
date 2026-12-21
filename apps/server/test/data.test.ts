@@ -955,6 +955,31 @@ describe("food sheets (stock@2)", () => {
     expect(undated.items.find((i: Json) => i.name === "riz").expiresOn).toBe("2027-01-05");
   });
 
+  it("mode sheets writes the sheets only and leaves quantities, dates and conservation alone", async () => {
+    const t = await people();
+    await imp(t, t.alice, { format: "diet-tracker/stock@1", items: [{ name: "brocoli", quantity: 300, unit: "g", fresh: true }, { name: "sel", quantity: 1, unit: "g" }] });
+    const r = await imp(
+      t,
+      t.alice,
+      doc2([
+        { name: "Brocoli", quantity: 999, unit: "g", category: "vegetables", kcal: 34, referenceQuantity: 100, expiresOn: "2030-01-01" },
+        { name: "sel", quantity: 1, unit: "g" }, // no sheet in this line
+        { name: "lait", quantity: 1, unit: "ml", category: "drinks", kcal: 46, referenceQuantity: 100 }, // not in stock: the sheet is kept
+      ]),
+      "sheets",
+    );
+    expect(r.updated).toBe(2);
+    expect(r.skipped.map((x: Json) => x.name)).toEqual(["sel"]);
+    const brocoli = r.items.find((i: Json) => i.name === "brocoli");
+    expect(brocoli).toMatchObject({ quantity: 300, fresh: true, category: "vegetables", kcal: 34 });
+    expect(brocoli.expiresOn).toBeUndefined();
+    expect(r.items.map((i: Json) => i.name)).toEqual(["brocoli", "sel"]); // lait is not added to the stock...
+    expect((await imp(t, t.alice, doc2([{ name: "lait", quantity: 1000, unit: "ml" }]))).skipped).toEqual([]); // ...but is known
+    const unit = await imp(t, t.alice, doc2([{ name: "sel", quantity: 1, unit: "ml", category: "supplements", kcal: 0, referenceQuantity: 1 }]), "sheets");
+    expect(unit.skipped[0].reason).toMatch(/pas de conversion/);
+    expect((await send(t, t.alice, "POST", "/api/stock/import", { doc: doc2([rice]), mode: "other" })).statusCode).toBe(400);
+  });
+
   it("serves the public schemas of both versions", async () => {
     const t = await people();
     for (const [url, fmt] of [["/format/stock.schema.json", "stock@1"], ["/format/stock2.schema.json", "stock@2"]] as const) {
