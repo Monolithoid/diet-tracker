@@ -30,6 +30,8 @@ function budgetsBox(cur: SettingsResponse, onSaved: (r: SettingsResponse) => voi
   const num = (value: number, min: number, max: number, label: string) => el("input", { type: "number", min: String(min), max: String(max), step: "1", value: String(value), required: true, ariaLabel: label });
   const inputs = Object.fromEntries(SLOT_BUDGETS.map(([k, label]) => [k, num(cur.settings.budgets[k], 1, 200, `Budget ${label.toLowerCase()} en points`)])) as Record<(typeof SLOT_BUDGETS)[number][0], HTMLInputElement>;
   const tolerance = el("input", { type: "number", min: "0", max: "50", step: "1", value: String(cur.settings.tolerance), required: true, ariaLabel: "Tolérance en pourcentage" });
+  const expenditure = el("input", { type: "number", min: "800", max: "10000", step: "50", value: cur.settings.dailyExpenditure === undefined ? "" : String(cur.settings.dailyExpenditure), placeholder: "non utilisée", ariaLabel: "Dépense journalière moyenne en kcal" });
+  const deficit = el("input", { type: "number", min: "0", max: "2000", step: "50", value: String(cur.settings.deficit ?? 0), required: true, ariaLabel: "Déficit en kcal" });
   const split = el("select", { ariaLabel: "Aliments par répartition" }, ...[2, 3, 4].map((n) => el("option", { value: String(n) }, String(n))));
   split.value = String(cur.settings.foodsPerSplit);
   const total = el("p", { class: "note", role: "status" });
@@ -49,6 +51,10 @@ function budgetsBox(cur: SettingsResponse, onSaved: (r: SettingsResponse) => voi
     total,
     el("label", {}, "Tolérance : ", tolerance, " %"),
     el("label", {}, "Aliments par répartition (courses) : ", split),
+    el("h3", {}, "Dîner selon la dépense"),
+    el("p", { class: "note" }, "Avec une dépense moyenne, le dîner n'a plus de budget fixe : c'est la dépense du jour, moins le déficit, moins les points du petit-déjeuner et du déjeuner. Tu peux changer la dépense d'un jour dans la proposition du dîner. Laisse vide pour garder le budget fixe."),
+    el("label", {}, "Dépense journalière moyenne : ", expenditure, " kcal"),
+    el("label", {}, "Déficit : ", deficit, " kcal"),
     el("button", { type: "submit" }, "Enregistrer"),
     msg,
   );
@@ -61,6 +67,8 @@ function budgetsBox(cur: SettingsResponse, onSaved: (r: SettingsResponse) => voi
         budgets: { breakfast: Number(inputs.breakfast.value), lunch: Number(inputs.lunch.value), dinner: Number(inputs.dinner.value) },
         tolerance: Number(tolerance.value),
         foodsPerSplit: Number(split.value),
+        dailyExpenditure: expenditure.value === "" ? null : Number(expenditure.value), // empty: the dinner goes back to its fixed budget
+        deficit: Number(deficit.value),
       });
       onSaved(r);
       msg.className = "status ok";

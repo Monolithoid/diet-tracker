@@ -29,7 +29,7 @@ export const exampleStock2: StockDoc2 = {
 };
 
 export const exampleStructures: StructuresDoc = { format: STRUCTURES_FORMAT, structures: DEFAULT_STRUCTURES };
-export const exampleSettings: SettingsDoc = { format: SETTINGS_FORMAT, budgets: DEFAULT_SETTINGS.budgets, tolerance: DEFAULT_SETTINGS.tolerance, foodsPerSplit: DEFAULT_SETTINGS.foodsPerSplit };
+export const exampleSettings: SettingsDoc = { format: SETTINGS_FORMAT, budgets: DEFAULT_SETTINGS.budgets, tolerance: DEFAULT_SETTINGS.tolerance, foodsPerSplit: DEFAULT_SETTINGS.foodsPerSplit, dailyExpenditure: 2300, deficit: 300 };
 
 export const exampleStockMarkdown = toMarkdown(exampleStock);
 export const exampleStock2Markdown = toMarkdown(exampleStock2);
@@ -114,6 +114,8 @@ ${exampleStructuresMarkdown.trimEnd()}
 ## Réglages (facultatif)
 
 Un budget de **points** par repas (1 point = 50 kcal), une tolérance en % autour du budget (0 à 50) et le nombre d'aliments (2, 3 ou 4) sur lesquels les courses répartissent une catégorie.
+Facultatif : une **dépense journalière moyenne** (\`dailyExpenditure\`, en kcal) et un **déficit** (\`deficit\`, en kcal). Quand la dépense est donnée, le budget du dîner n'est plus fixe :
+c'est (dépense du jour − déficit) ÷ 50, moins les points du petit-déjeuner et du déjeuner du jour (ce qui a été mangé, ou leur budget s'ils ne sont pas encore notés). Le site permet de changer la dépense d'un jour précis. En JSON, \`dailyExpenditure: null\` remet le budget fixe du dîner.
 Le budget journalier est la somme des trois budgets : il n'est jamais saisi. Un champ donné remplace la valeur enregistrée ; un champ absent ne la change pas.
 Format \`${SETTINGS_FORMAT}\` (\`budgets\` : \`breakfast\`, \`lunch\`, \`dinner\`, chacun facultatif).
 

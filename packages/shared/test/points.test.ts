@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  budgetRange, CATEGORIES, DEFAULT_SETTINGS, DEFAULT_STRUCTURES, dailyBudget, foodSchema, KCAL_PER_POINT, pointsFor, quantityFor,
+  budgetRange, CATEGORIES, dinnerBudget, DEFAULT_SETTINGS, DEFAULT_STRUCTURES, dailyBudget, foodSchema, KCAL_PER_POINT, pointsFor, quantityFor,
   settingsSchema, structuresSchema, structureSchema,
 } from "../src";
 
@@ -68,5 +68,13 @@ describe("settings", () => {
     const r = budgetRange(DEFAULT_SETTINGS, "lunch");
     expect(r.min).toBeCloseTo(10.8, 9);
     expect(r.max).toBeCloseTo(13.2, 9);
+  });
+});
+
+describe("dinnerBudget", () => {
+  it("is what the day allows after the deficit, minus the earlier meals, one point at least", () => {
+    expect(dinnerBudget(2300, 300, 20)).toBe(20);
+    expect(dinnerBudget(2300, 0, 20.34)).toBe(25.7);
+    expect(dinnerBudget(1000, 900, 30)).toBe(1);
   });
 });

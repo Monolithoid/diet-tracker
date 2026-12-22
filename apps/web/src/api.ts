@@ -65,6 +65,7 @@ export const importStructures = (doc: StructuresDoc) => call<SettingsResponse>("
 
 type ComposedItems = { name: string; quantity: number; unit: Unit }[];
 const composed = (slot: Slot, day: string, p: Proposal): { slot: Slot; day: string; items: ComposedItems } => ({ slot, day, items: p.items.map(({ name, quantity, unit }) => ({ name, quantity, unit })) });
+export const setExpenditure = (day: string, kcal: number | null) => call<{ ok: true }>("PUT", "/api/expenditure", { day, kcal });
 export const getProposals = (slot: Slot, day: string) => call<ProposalsResponse>("GET", `/api/proposals?slot=${slot}&day=${day}`);
 export const replacementOptions = (slot: Slot, day: string, p: Proposal, ingredient: string) => call<{ options: string[] }>("POST", "/api/proposals/replace", { ...composed(slot, day, p), ingredient });
 export const replaceIngredient = (slot: Slot, day: string, p: Proposal, ingredient: string, by: string) => call<{ proposal: Proposal | null }>("POST", "/api/proposals/replace", { ...composed(slot, day, p), ingredient, by });

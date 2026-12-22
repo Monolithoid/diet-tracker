@@ -13,6 +13,7 @@ import {
   validateStructuresDoc,
   docBodySchema,
   proposalQuerySchema,
+  expenditureBodySchema,
   composedBodySchema,
   composedNamedBodySchema,
   replaceBodySchema,
@@ -53,6 +54,13 @@ export function registerDataRoutes(app: FastifyInstance, db: DB, now: () => numb
   });
 
   // ---- Generated meals: proposals of the moment, replacement, "done" and "like" ----
+
+  /** The expenditure of one day, which the dinner budget follows (`kcal: null`: the average again). */
+  app.put("/api/expenditure", async (req) => {
+    const b = parse(expenditureBodySchema, req.body);
+    data(req).setExpenditure(b.day, b.kcal);
+    return { ok: true };
+  });
 
   app.get("/api/proposals", async (req): Promise<ProposalsResponse> => {
     const q = parse(proposalQuerySchema, req.query);

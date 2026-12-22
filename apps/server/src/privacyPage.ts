@@ -92,7 +92,7 @@ const TEXTS: Record<Lang, Text> = {
           "- Your Google account: e-mail address, name and profile picture. They are used to recognise you and show you in the menu; the picture is shown to you only.",
           "- Your nickname and avatar, if you choose them.",
           "- Your stock (with the sheet of each food), the recipes you liked, the range of meals of your shopping list, your ticked shopping items and the history of validated meals (quantities and points): whatever you type, import or validate.",
-          "- Your points budgets, tolerance and meal structure, with the calories of your foods: this is health data, and only you can see it.",
+          "- Your points budgets, tolerance, meal structure, daily expenditure and deficit, with the calories of your foods: this is health data, and only you can see it.",
           "- Sign-in and last-visit dates, for the administration page.",
           "- A session cookie (httpOnly, 30 days) that keeps you signed in. The site uses no advertising cookies and no analytics.",
         ],

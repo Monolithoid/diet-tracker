@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { budgetSchema, foodsPerSplitSchema, toleranceSchema, type Budgets } from "./settings";
+import { budgetSchema, deficitSchema, expenditureSchema, foodsPerSplitSchema, toleranceSchema, type Budgets } from "./settings";
 import { CATEGORIES, CATEGORY_LABELS, type Category } from "./points";
 import { structureSchema, type Structure, type StructureEntry, type StructureKey } from "./structures";
 import type { FormatIssue } from "./issues";
@@ -29,8 +29,11 @@ export const settingsDocSchema = z
       .optional(),
     tolerance: toleranceSchema.optional(),
     foodsPerSplit: foodsPerSplitSchema.optional(),
+    /** `null` switches the dinner back to its fixed budget. */
+    dailyExpenditure: expenditureSchema.nullable().optional(),
+    deficit: deficitSchema.optional(),
   })
-  .refine((d) => d.budgets !== undefined || d.tolerance !== undefined || d.foodsPerSplit !== undefined, { message: "au moins un réglage (budgets, tolerance ou foodsPerSplit)", path: ["format"] });
+  .refine((d) => Object.keys(d).some((k) => k !== "format"), { message: "au moins un réglage (budgets, tolerance, foodsPerSplit, dailyExpenditure ou deficit)", path: ["format"] });
 export type SettingsDoc = z.infer<typeof settingsDocSchema>;
 
 export const structuresJsonSchema = z.toJSONSchema(structuresDocSchema);
@@ -106,15 +109,18 @@ const SETTING_KEYS: Record<string, string> = {
   "budget soir": "budgets.dinner",
   tolerance: "tolerance",
   "aliments par repartition": "foodsPerSplit",
+  "depense journaliere": "dailyExpenditure",
+  "depense moyenne": "dailyExpenditure",
+  deficit: "deficit",
 };
-const SETTING_HELP = "ligne attendue : `- Budget déjeuner : 12 points`, `- Tolérance : 10 %` ou `- Aliments par répartition : 3`";
+const SETTING_HELP = "ligne attendue : `- Budget déjeuner : 12 points`, `- Tolérance : 10 %`, `- Aliments par répartition : 3`, `- Dépense journalière : 2300 kcal` ou `- Déficit : 300 kcal`";
 
 /** Lines after `# Réglages`. */
 export function parseSettingsMarkdown(lines: string[], from: number, lineOffset: number): SettingsMd {
   const issues: FormatIssue[] = [];
   const at = (n: number) => `ligne ${n + 1 + lineOffset}`;
   const lineOf = new Map<string, number>([["format", from + lineOffset]]);
-  const doc: { format: string; budgets?: Record<string, number>; tolerance?: number; foodsPerSplit?: number } = { format: SETTINGS_FORMAT };
+  const doc: { format: string; budgets?: Record<string, number>; tolerance?: number; foodsPerSplit?: number; dailyExpenditure?: number; deficit?: number } = { format: SETTINGS_FORMAT };
   const seen = new Set<string>();
   for (let i = from; i < lines.length; i++) {
     const t = lines[i]!.trim();
@@ -123,11 +129,11 @@ export function parseSettingsMarkdown(lines: string[], from: number, lineOffset:
     if (!m) { issues.push({ path: at(i), message: SETTING_HELP }); continue; }
     const path = SETTING_KEYS[normWord(m[1]!)];
     if (!path) { issues.push({ path: at(i), message: `réglage « ${m[1]} » inconnu (${SETTING_HELP})` }); continue; }
-    const v = /^(\d+(?:[.,]\d+)?)\s*(points?|pts|%)?$/i.exec(m[2]!.trim());
-    const unit = v?.[2] ? (v[2] === "%" ? "%" : "points") : "";
-    const allowed = path.startsWith("budgets.") ? "points" : path === "tolerance" ? "%" : "";
+    const v = /^(\d+(?:[.,]\d+)?)\s*(points?|pts|%|kcal)?$/i.exec(m[2]!.trim());
+    const unit = v?.[2] ? (v[2] === "%" ? "%" : v[2].toLowerCase() === "kcal" ? "kcal" : "points") : "";
+    const allowed = path.startsWith("budgets.") ? "points" : path === "tolerance" ? "%" : path === "dailyExpenditure" || path === "deficit" ? "kcal" : "";
     if (!v || (unit && unit !== allowed)) {
-      issues.push({ path: at(i), message: `valeur « ${m[2]} » invalide : un nombre${allowed ? `, seul ou suivi de « ${allowed} »` : " sans unité"} (ex. ${path.startsWith("budgets.") ? "12 ou 12 points" : path === "tolerance" ? "10 ou 10 %" : "3"})` });
+      issues.push({ path: at(i), message: `valeur « ${m[2]} » invalide : un nombre${allowed ? `, seul ou suivi de « ${allowed} »` : " sans unité"} (ex. ${path.startsWith("budgets.") ? "12 ou 12 points" : path === "tolerance" ? "10 ou 10 %" : allowed === "kcal" ? "2300 ou 2300 kcal" : "3"})` });
       continue;
     }
     if (seen.has(path)) { issues.push({ path: at(i), message: `« ${m[1]} » est déjà indiqué plus haut` }); continue; }
@@ -137,6 +143,8 @@ export function parseSettingsMarkdown(lines: string[], from: number, lineOffset:
       lineOf.set("budgets", lineOf.get("budgets") ?? i + 1 + lineOffset);
       (doc.budgets ??= {})[path.slice(8)] = num(v[1]!);
     } else if (path === "tolerance") doc.tolerance = num(v[1]!);
+    else if (path === "dailyExpenditure") doc.dailyExpenditure = num(v[1]!);
+    else if (path === "deficit") doc.deficit = num(v[1]!);
     else doc.foodsPerSplit = num(v[1]!);
   }
   return { doc, lines: lineOf, issues };
@@ -159,5 +167,7 @@ export function settingsToMarkdown(doc: SettingsDoc): string {
   for (const k of ["breakfast", "lunch", "dinner"] as const) if (doc.budgets?.[k] !== undefined) out.push(`- Budget ${SLOT_LABEL[k]} : ${doc.budgets[k]} points`);
   if (doc.tolerance !== undefined) out.push(`- Tolérance : ${doc.tolerance} %`);
   if (doc.foodsPerSplit !== undefined) out.push(`- Aliments par répartition : ${doc.foodsPerSplit}`);
+  if (doc.dailyExpenditure !== undefined && doc.dailyExpenditure !== null) out.push(`- Dépense journalière : ${doc.dailyExpenditure} kcal`);
+  if (doc.deficit !== undefined) out.push(`- Déficit : ${doc.deficit} kcal`);
   return `# Réglages\n\n${out.join("\n")}\n`;
 }

@@ -23,6 +23,7 @@ import {
   DEFAULT_SETTINGS,
   DEFAULT_STRUCTURES,
   settingsSchema,
+  type Settings,
   structuresSchema,
   type SettingsDoc,
   type Proposal,
@@ -35,6 +36,8 @@ import {
   replacementOptions,
   replaceIngredient,
   budgetRange,
+  dinnerBudget,
+  type EnergyBalance,
   pointsFor,
   daysBetween,
   isDay,
@@ -198,12 +201,46 @@ export class UserData {
     return Object.fromEntries(rows.map((r) => [String(r.k), String(r.d)]));
   }
 
+  /** Points eaten at breakfast and lunch on `day`: the exact meals noted, or the slot's budget while it is not noted (or has no points). */
+  private earlierPoints(day: string, budgets: Settings["budgets"]): number {
+    return (["breakfast", "lunch"] as const).reduce((sum, slot) => {
+      const logs = this.db.prepare("SELECT id FROM meal_log WHERE user_id = ? AND day = ? AND slot = ?").all(this.userId, day, slot) as Row[];
+      let eaten = 0;
+      for (const l of logs) eaten += Number((this.db.prepare("SELECT COALESCE(SUM(points), 0) AS p FROM meal_log_items WHERE log_id = ? AND user_id = ?").get(String(l.id), this.userId) as Row).p);
+      return sum + (eaten > 0 ? eaten : budgets[slot]);
+    }, 0);
+  }
+
+  /** The expenditure of `day`: the one the person gave for it, else the average of the settings; null when no average is set. */
+  private expenditureOf(day: string): { kcal: number; average: number; custom: boolean } | null {
+    const average = this.getSettings().settings.dailyExpenditure;
+    if (average === undefined) return null;
+    const r = this.db.prepare("SELECT kcal FROM day_expenditure WHERE user_id = ? AND day = ?").get(this.userId, day) as Row | undefined;
+    return { kcal: r ? Number(r.kcal) : average, average, custom: !!r };
+  }
+
+  /** Points of a meal on `day`: the setting, except for the dinner when an expenditure is known (what the day cost, minus the deficit, minus what was eaten). */
+  private slotBudget(slot: Slot, day: string): { target: number; energy?: EnergyBalance } {
+    const { settings } = this.getSettings();
+    const e = slot === "dinner" ? this.expenditureOf(day) : null;
+    if (!e) return { target: settings.budgets[slot] };
+    const deficit = settings.deficit ?? 0;
+    const eaten = this.earlierPoints(day, settings.budgets);
+    return { target: dinnerBudget(e.kcal, deficit, eaten), energy: { expenditure: e.kcal, average: e.average, custom: e.custom, deficit, eaten: Math.round(eaten * 10) / 10 } };
+  }
+
+  /** Changes the expenditure of one day (`null`: back to the average). */
+  setExpenditure(day: string, kcal: number | null) {
+    if (kcal === null) this.db.prepare("DELETE FROM day_expenditure WHERE user_id = ? AND day = ?").run(this.userId, day);
+    else this.db.prepare("INSERT INTO day_expenditure (user_id, day, kcal) VALUES (?, ?, ?) ON CONFLICT (user_id, day) DO UPDATE SET kcal = excluded.kcal").run(this.userId, day, kcal);
+  }
+
   private composeContext(slot: Slot, day: string): ComposeContext {
     const { settings, structures } = this.getSettings();
     return {
       foods: this.composerFoods(),
       structure: slot === "breakfast" ? structures.breakfast : structures.meal,
-      budget: settings.budgets[slot],
+      budget: this.slotBudget(slot, day).target,
       tolerance: settings.tolerance,
       slot,
       today: day,
@@ -229,7 +266,7 @@ export class UserData {
   /** The liked recipes that can be made now and still fit the budget (frozen points), long ago eaten first. */
   private likedProposals(ctx: ComposeContext): Proposal[] {
     const settings = this.getSettings().settings;
-    const { min, max } = budgetRange(settings, ctx.slot);
+    const { min, max } = budgetRange(settings, ctx.slot, ctx.budget);
     const stock = new Map(this.listStock().map((i) => [normName(i.name), i]));
     const lastDone = this.lastDone(ctx.today);
     const rows = this.db.prepare("SELECT id, name, name_key, breakfast, lunch, dinner FROM meals WHERE user_id = ? AND origin = 'liked' AND liked = 1").all(this.userId) as Row[];
@@ -262,13 +299,15 @@ export class UserData {
 
   private proposalsOf(slot: Slot, day: string): ProposalsResponse {
     const ctx = this.composeContext(slot, day);
-    const { min, max } = budgetRange(this.getSettings().settings, slot);
+    const { min, max } = budgetRange(this.getSettings().settings, slot, ctx.budget);
     const budget = { target: ctx.budget, min: round2(min), max: round2(max) };
+    const { energy } = this.slotBudget(slot, day);
+    const base = { slot, day, budget, ...(energy ? { energy } : {}) };
     const liked = this.likedProposals(ctx);
-    if (!ctx.foods.length) return { slot, day, budget, proposals: liked, empty: { reason: "no_sheets" } };
+    if (!ctx.foods.length) return { ...base, proposals: liked, empty: { reason: "no_sheets" } };
     const r = composeMeals(ctx);
-    if (!r.ok) return { slot, day, budget, proposals: liked, empty: r.reason === "no_food" ? { reason: "no_food", categories: r.categories } : { reason: "no_balanced" } };
-    return { slot, day, budget, proposals: [...liked, ...r.proposals.map((c) => this.proposalOf(ctx, c))] };
+    if (!r.ok) return { ...base, proposals: liked, empty: r.reason === "no_food" ? { reason: "no_food", categories: r.categories } : { reason: "no_balanced" } };
+    return { ...base, proposals: [...liked, ...r.proposals.map((c) => this.proposalOf(ctx, c))] };
   }
 
   /** A meal as the browser shows it, checked against the food sheets: unknown foods mean the stock changed under it. */
@@ -465,6 +504,8 @@ export class UserData {
       budgets: { breakfast: Number(r.breakfast_budget), lunch: Number(r.lunch_budget), dinner: Number(r.dinner_budget) },
       tolerance: Number(r.tolerance),
       foodsPerSplit: Number(r.foods_per_split),
+      ...(r.daily_expenditure === null ? {} : { dailyExpenditure: Number(r.daily_expenditure) }),
+      ...(Number(r.deficit) > 0 ? { deficit: Number(r.deficit) } : {}),
     });
     let structures = DEFAULT_STRUCTURES;
     try {
@@ -480,22 +521,26 @@ export class UserData {
     const { budgets: b } = s.settings;
     this.db
       .prepare(
-        `INSERT INTO user_settings (user_id, breakfast_budget, lunch_budget, dinner_budget, tolerance, foods_per_split, structures) VALUES (?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO user_settings (user_id, breakfast_budget, lunch_budget, dinner_budget, tolerance, foods_per_split, structures, daily_expenditure, deficit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (user_id) DO UPDATE SET breakfast_budget = excluded.breakfast_budget, lunch_budget = excluded.lunch_budget, dinner_budget = excluded.dinner_budget,
-           tolerance = excluded.tolerance, foods_per_split = excluded.foods_per_split, structures = excluded.structures`,
+           tolerance = excluded.tolerance, foods_per_split = excluded.foods_per_split, structures = excluded.structures,
+           daily_expenditure = excluded.daily_expenditure, deficit = excluded.deficit`,
       )
-      .run(this.userId, b.breakfast, b.lunch, b.dinner, s.settings.tolerance, s.settings.foodsPerSplit, JSON.stringify(s.structures));
+      .run(this.userId, b.breakfast, b.lunch, b.dinner, s.settings.tolerance, s.settings.foodsPerSplit, JSON.stringify(s.structures), s.settings.dailyExpenditure ?? null, s.settings.deficit ?? 0);
   }
 
   /** A field of the document replaces the saved value; a field left out keeps it. */
   applySettings(doc: SettingsDoc): SettingsResponse {
     return tx(this.db, () => {
       const cur = this.getSettings();
+      const expenditure = doc.dailyExpenditure === undefined ? cur.settings.dailyExpenditure : (doc.dailyExpenditure ?? undefined); // null: no average any more
       const next = {
         settings: {
           budgets: { ...cur.settings.budgets, ...doc.budgets },
           tolerance: doc.tolerance ?? cur.settings.tolerance,
           foodsPerSplit: doc.foodsPerSplit ?? cur.settings.foodsPerSplit,
+          ...(expenditure === undefined ? {} : { dailyExpenditure: expenditure }),
+          ...((doc.deficit ?? cur.settings.deficit) === undefined ? {} : { deficit: doc.deficit ?? cur.settings.deficit }),
         },
         structures: cur.structures,
       };
