@@ -891,6 +891,17 @@ describe("generated meals", () => {
       expect(total(p)).toBeLessThanOrEqual(8 * 1.1 + 0.02);
     });
 
+    it("gives every meal the kcal behind its budget: average, deficit per meal and the day's total", async () => {
+      const t = await setup();
+      expect((await get(t, "lunch")).kcal).toBeUndefined(); // neither an average nor a deficit
+      await config(t, { deficit: 300 });
+      expect((await get(t, "lunch")).kcal).toEqual({ deficit: 300, deficitPerMeal: 100, total: 1200 }); // fixed budgets 30 pts = 1500 kcal
+      await config(t, { dailyExpenditure: 2300 });
+      await send(t, t.alice, "PUT", "/api/expenditure", { day: "2026-12-21", kcal: 2600 });
+      for (const slot of ["breakfast", "lunch", "dinner"]) expect((await get(t, slot)).kcal, slot).toEqual({ average: 2300, expenditure: 2600, custom: true, deficit: 300, deficitPerMeal: 100, total: 2300 });
+      expect((await get(t, "lunch", t.bob)).kcal).toBeUndefined(); // another person
+    });
+
     it("refuses nonsense and needs a session", async () => {
       const t = await setup();
       for (const body of [{ day: "2026-12-21", kcal: 100 }, { day: "2026-12-21", kcal: 2000.5 }, { day: "tomorrow", kcal: 2000 }, { day: "2026-12-21" }, { day: "2026-12-21", kcal: 2000, extra: 1 }])

@@ -65,3 +65,8 @@ export function budgetRange(settings: Settings, slot: Slot, target: number = mea
 export function dinnerBudget(expenditure: number, deficit: number, eatenPoints: number): number {
   return Math.max(1, round1((expenditure - deficit) / KCAL_PER_POINT - eatenPoints));
 }
+
+/** What a day may weigh in kcal: its expenditure (or, without one, the fixed budgets) minus the deficit. */
+export function dayTotalKcal(settings: Settings, expenditure?: number): number {
+  return (expenditure ?? dailyKcal(settings.budgets)) - (settings.deficit ?? 0);
+}

@@ -40,6 +40,8 @@ import {
   deficitShare,
   mealBudget,
   mealBudgets,
+  dayTotalKcal,
+  type DayKcal,
   type EnergyBalance,
   pointsFor,
   daysBetween,
@@ -232,6 +234,20 @@ export class UserData {
     return { target: dinnerBudget(e.kcal, deficit, eaten), energy: { expenditure: e.kcal, average: e.average, custom: e.custom, deficit, eaten: Math.round(eaten * 10) / 10 } };
   }
 
+  /** The kcal behind the day's budgets, for every meal; null when there is neither an average expenditure nor a deficit. */
+  private dayKcal(day: string): DayKcal | null {
+    const { settings } = this.getSettings();
+    const deficit = settings.deficit ?? 0;
+    const e = this.expenditureOf(day);
+    if (!e && deficit === 0) return null;
+    return {
+      ...(e ? { average: e.average, expenditure: e.kcal, custom: e.custom } : {}),
+      deficit,
+      deficitPerMeal: Math.round((deficit / SLOTS.length) * 10) / 10,
+      total: dayTotalKcal(settings, e?.kcal),
+    };
+  }
+
   /** Changes the expenditure of one day (`null`: back to the average). */
   setExpenditure(day: string, kcal: number | null) {
     if (kcal === null) this.db.prepare("DELETE FROM day_expenditure WHERE user_id = ? AND day = ?").run(this.userId, day);
@@ -306,7 +322,8 @@ export class UserData {
     const share = deficitShare(this.getSettings().settings);
     const budget = { target: ctx.budget, min: round2(min), max: round2(max), ...(share > 0 ? { deficitShare: round2(share) } : {}) };
     const { energy } = this.slotBudget(slot, day);
-    const base = { slot, day, budget, ...(energy ? { energy } : {}) };
+    const kcal = this.dayKcal(day);
+    const base = { slot, day, budget, ...(kcal ? { kcal } : {}), ...(energy ? { energy } : {}) };
     const liked = this.likedProposals(ctx);
     if (!ctx.foods.length) return { ...base, proposals: liked, empty: { reason: "no_sheets" } };
     const r = composeMeals(ctx);

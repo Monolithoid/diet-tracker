@@ -187,12 +187,26 @@ export interface EnergyBalance {
   /** Points of breakfast and lunch: what was eaten, or the budget of a meal not noted yet. */
   eaten: number;
 }
+/** The kcal behind the budgets of a day, shown with every meal: average expenditure, deficit and its part per meal, and the day's total. */
+export interface DayKcal {
+  /** Average expenditure and the one used for this day; left out when no average is set. */
+  average?: number;
+  expenditure?: number;
+  custom?: boolean;
+  deficit: number;
+  /** The part of the deficit each meal carries. */
+  deficitPerMeal: number;
+  /** What the whole day may weigh: expenditure − deficit, or the sum of the fixed budgets − deficit when there is no expenditure. */
+  total: number;
+}
 export interface ProposalsResponse {
   slot: Slot;
   day: string;
   /** The budget of this meal, in points, and the range the tolerance allows. */
   budget: { target: number; min: number; max: number; /** Points the deficit took off this meal (left out: none). */ deficitShare?: number };
   proposals: Proposal[];
+  /** Left out when there is neither an average expenditure nor a deficit. */
+  kcal?: DayKcal;
   /** Dinner only, when an average expenditure is set: how the budget above was reached. */
   energy?: EnergyBalance;
   /** The meal already noted as eaten for this day and slot (any session), with its quantities: the browser shows it as done. */
