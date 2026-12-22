@@ -1,4 +1,4 @@
-import { CATEGORY_LABELS, SLOTS, dinnerBudget, slotForHour, type EatenMeal, type Missing, type Proposal, type ProposalsResponse, type Slot } from "@diet/shared";
+import { CATEGORY_LABELS, KCAL_PER_POINT, SLOTS, dinnerBudget, slotForHour, type EatenMeal, type Missing, type Proposal, type ProposalsResponse, type Slot } from "@diet/shared";
 import { doneComposed, getProposals, likeComposed, markDone, replaceIngredient, replacementOptions, setExpenditure } from "./api";
 import { el } from "./dom";
 import { iconButton } from "./icons";
@@ -74,6 +74,21 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
     if (why?.reason === "no_food")
       return el("p", { class: "note" }, `Il manque des aliments connus en ${(why.categories ?? []).map((c) => CATEGORY_LABELS[c]).join(", ")} : ajoute-en au stock avec leur fiche. `, el("a", { href: "#sheets" }, "Fiches"));
     return el("p", { class: "note" }, `Aucune combinaison équilibrée avec ton stock actuel (entre ${d.budget.min} et ${d.budget.max} points). Ajoute des aliments, ou ajuste ton budget dans `, el("a", { href: "#settings" }, "Réglages"), ".");
+  };
+
+  /** For every meal: the kcal the budgets come from. Average expenditure, deficit and its part per meal, the day's total, and this meal. */
+  const kcalBox = (d: ProposalsResponse): HTMLElement | null => {
+    const k = d.kcal;
+    if (!k) return null;
+    const row = (label: string, value: string) => [el("dt", {}, label), el("dd", {}, value)];
+    return el(
+      "dl",
+      { class: "kcal" },
+      ...(k.average === undefined ? [] : row("Dépense moyenne", `${k.average} kcal${k.custom ? ` (${k.expenditure} aujourd'hui)` : ""}`)),
+      ...row("Déficit", `−${k.deficit} kcal, soit −${k.deficitPerMeal} kcal par repas`),
+      ...row("Journée", `${k.total} kcal (${Math.round((k.total / KCAL_PER_POINT) * 10) / 10} pts)`),
+      ...row("Ce repas", `${Math.round(d.budget.target * KCAL_PER_POINT)} kcal (${pts(d.budget.target)})`),
+    );
   };
 
   /** Dinner only: what the day cost (the average, or what the person gave for today) and how the budget follows from it. */
@@ -191,7 +206,7 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
       return;
     }
     if (!p) {
-      card.replaceChildren(head, data ? emptyNote(data) : el("p", { class: "note" }, "Chargement…"), ...(data ? [energyBox(data) ?? ""] : []), picker);
+      card.replaceChildren(head, data ? emptyNote(data) : el("p", { class: "note" }, "Chargement…"), ...(data ? [kcalBox(data) ?? "", energyBox(data) ?? ""] : []), picker);
       return;
     }
     const done = iconButton("check", "C'est fait");
@@ -248,12 +263,13 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
     card.replaceChildren(
       head,
       picker,
+      kcalBox(data!) ?? "",
       energyBox(data!) ?? "",
       el(
         "section",
         { class: "meal" },
         el("div", { class: "meal-head" }, el("h3", {}, p.name), like),
-        el("p", { class: "note" }, `${p.kind === "liked" ? "Recette aimée · " : ""}${pts(p.points)} (budget ${data!.budget.target}, entre ${data!.budget.min} et ${data!.budget.max})`),
+        el("p", { class: "note" }, `${p.kind === "liked" ? "Recette aimée · " : ""}${pts(p.points)} (budget ${data!.budget.target}${data!.budget.deficitShare ? `, dont −${data!.budget.deficitShare} pt de déficit` : ""}, entre ${data!.budget.min} et ${data!.budget.max})`),
         el("ul", {}, ...p.items.map((i) => ingredientRow(p, i))),
         p.urgent.length ? el("p", { class: "note" }, `À utiliser d'abord : ${p.urgent.join(", ")}.`) : null,
       ),

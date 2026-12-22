@@ -37,6 +37,11 @@ import {
   replaceIngredient,
   budgetRange,
   dinnerBudget,
+  deficitShare,
+  mealBudget,
+  mealBudgets,
+  dayTotalKcal,
+  type DayKcal,
   type EnergyBalance,
   pointsFor,
   daysBetween,
@@ -219,14 +224,28 @@ export class UserData {
     return { kcal: r ? Number(r.kcal) : average, average, custom: !!r };
   }
 
-  /** Points of a meal on `day`: the setting, except for the dinner when an expenditure is known (what the day cost, minus the deficit, minus what was eaten). */
+  /** Points of a meal on `day`: the setting minus its share of the deficit, except for the dinner when an expenditure is known (what the day cost, minus the deficit, minus what was eaten). */
   private slotBudget(slot: Slot, day: string): { target: number; energy?: EnergyBalance } {
     const { settings } = this.getSettings();
     const e = slot === "dinner" ? this.expenditureOf(day) : null;
-    if (!e) return { target: settings.budgets[slot] };
+    if (!e) return { target: mealBudget(settings, slot) };
     const deficit = settings.deficit ?? 0;
-    const eaten = this.earlierPoints(day, settings.budgets);
+    const eaten = this.earlierPoints(day, mealBudgets(settings));
     return { target: dinnerBudget(e.kcal, deficit, eaten), energy: { expenditure: e.kcal, average: e.average, custom: e.custom, deficit, eaten: Math.round(eaten * 10) / 10 } };
+  }
+
+  /** The kcal behind the day's budgets, for every meal; null when there is neither an average expenditure nor a deficit. */
+  private dayKcal(day: string): DayKcal | null {
+    const { settings } = this.getSettings();
+    const deficit = settings.deficit ?? 0;
+    const e = this.expenditureOf(day);
+    if (!e && deficit === 0) return null;
+    return {
+      ...(e ? { average: e.average, expenditure: e.kcal, custom: e.custom } : {}),
+      deficit,
+      deficitPerMeal: Math.round((deficit / SLOTS.length) * 10) / 10,
+      total: dayTotalKcal(settings, e?.kcal),
+    };
   }
 
   /** Changes the expenditure of one day (`null`: back to the average). */
@@ -300,9 +319,11 @@ export class UserData {
   private proposalsOf(slot: Slot, day: string): ProposalsResponse {
     const ctx = this.composeContext(slot, day);
     const { min, max } = budgetRange(this.getSettings().settings, slot, ctx.budget);
-    const budget = { target: ctx.budget, min: round2(min), max: round2(max) };
+    const share = deficitShare(this.getSettings().settings);
+    const budget = { target: ctx.budget, min: round2(min), max: round2(max), ...(share > 0 ? { deficitShare: round2(share) } : {}) };
     const { energy } = this.slotBudget(slot, day);
-    const base = { slot, day, budget, ...(energy ? { energy } : {}) };
+    const kcal = this.dayKcal(day);
+    const base = { slot, day, budget, ...(kcal ? { kcal } : {}), ...(energy ? { energy } : {}) };
     const liked = this.likedProposals(ctx);
     if (!ctx.foods.length) return { ...base, proposals: liked, empty: { reason: "no_sheets" } };
     const r = composeMeals(ctx);
@@ -440,7 +461,7 @@ export class UserData {
     const remaining = remainingMeals(range, now, new Set(eaten.map((e) => `${e.day}|${e.slot}`)));
     const { settings, structures } = this.getSettings();
     const purchases = planPurchase({
-      foods, structures, budgets: settings.budgets, remaining, tolerance: settings.tolerance, foodsPerSplit: settings.foodsPerSplit,
+      foods, structures, budgets: mealBudgets(settings), remaining, tolerance: settings.tolerance, foodsPerSplit: settings.foodsPerSplit,
       today: now.day, history: this.foodHistory(),
     });
     const ticked = new Set((this.db.prepare("SELECT name_key, unit FROM shopping_checks WHERE user_id = ?").all(this.userId) as Row[]).map((r) => `${r.name_key}|${r.unit}`));

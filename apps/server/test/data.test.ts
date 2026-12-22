@@ -837,14 +837,15 @@ describe("generated meals", () => {
       expect(r.energy).toBeUndefined();
     });
 
-    it("is the expenditure, minus the deficit, minus the budgets of the meals not noted yet", async () => {
+    it("is the expenditure, minus the deficit, minus the budgets (less their share of the deficit) of the meals not noted yet", async () => {
       const t = await setup();
       await config(t, { dailyExpenditure: 2300, deficit: 300 });
       const r = await get(t, "dinner");
-      expect(r.energy).toEqual({ expenditure: 2300, average: 2300, custom: false, deficit: 300, eaten: 20 });
-      expect(r.budget.target).toBe(20); // 2000 kcal = 40 points, 8 + 12 already planned
+      expect(r.energy).toEqual({ expenditure: 2300, average: 2300, custom: false, deficit: 300, eaten: 16 });
+      expect(r.budget.target).toBe(24); // 2000 kcal = 40 points, 6 + 10 already planned (2 points of deficit off each meal)
+      expect(r.budget.deficitShare).toBe(2);
       expect((await get(t, "lunch")).energy).toBeUndefined(); // only the dinner follows the expenditure
-      expect((await get(t, "lunch")).budget.target).toBe(12);
+      expect((await get(t, "lunch")).budget).toMatchObject({ target: 10, deficitShare: 2 });
     });
 
     it("counts what was really eaten, and composes the dinner for what is left", async () => {
@@ -854,8 +855,8 @@ describe("generated meals", () => {
       await send(t, t.alice, "POST", "/api/proposals/done", { slot: "lunch", day: "2026-12-21", name: lunch.name, items: asItems(lunch) });
       const eatenPoints = Math.round(total(lunch) * 10) / 10;
       const r = await get(t, "dinner");
-      expect(r.energy.eaten).toBeCloseTo(8 + eatenPoints, 1);
-      expect(r.budget.target).toBeCloseTo(Math.round((40 - 8 - total(lunch)) * 10) / 10, 1);
+      expect(r.energy.eaten).toBeCloseTo(6 + eatenPoints, 1);
+      expect(r.budget.target).toBeCloseTo(Math.round((40 - 6 - total(lunch)) * 10) / 10, 1);
       for (const p of r.proposals) expect(total(p)).toBeGreaterThanOrEqual(r.budget.min - 0.02);
     });
 
@@ -865,11 +866,11 @@ describe("generated meals", () => {
       expect((await send(t, t.alice, "PUT", "/api/expenditure", { day: "2026-12-21", kcal: 2600 })).statusCode).toBe(200);
       const r = await get(t, "dinner");
       expect(r.energy).toMatchObject({ expenditure: 2600, average: 2300, custom: true });
-      expect(r.budget.target).toBe(26);
+      expect(r.budget.target).toBe(30);
       expect(((await send(t, t.alice, "GET", "/api/proposals?slot=dinner&day=2026-12-22")).json() as Json).energy.custom).toBe(false);
       expect((await get(t, "dinner", t.bob)).energy).toBeUndefined(); // another person
       await send(t, t.alice, "PUT", "/api/expenditure", { day: "2026-12-21", kcal: null });
-      expect((await get(t, "dinner")).budget.target).toBe(20);
+      expect((await get(t, "dinner")).budget.target).toBe(24);
     });
 
     it("never goes under one point, and `null` switches the fixed budget back", async () => {
@@ -879,7 +880,26 @@ describe("generated meals", () => {
       const r = (await config(t, { dailyExpenditure: null })).json() as Json;
       expect(r.settings.dailyExpenditure).toBeUndefined();
       expect(r.settings.deficit).toBe(800);
-      expect((await get(t, "dinner")).budget.target).toBe(10);
+      expect((await get(t, "dinner")).budget.target).toBe(4.7); // fixed budget 10, minus a third of 16 points of deficit
+    });
+
+    it("spreads the deficit evenly over the three meals, expenditure or not", async () => {
+      const t = await setup();
+      await config(t, { deficit: 600 }); // 12 points: 4 less per meal
+      for (const [slot, base] of [["breakfast", 8], ["lunch", 12], ["dinner", 10]] as const) expect((await get(t, slot)).budget).toMatchObject({ target: base - 4, deficitShare: 4 });
+      const p = (await get(t, "lunch")).proposals[0];
+      expect(total(p)).toBeLessThanOrEqual(8 * 1.1 + 0.02);
+    });
+
+    it("gives every meal the kcal behind its budget: average, deficit per meal and the day's total", async () => {
+      const t = await setup();
+      expect((await get(t, "lunch")).kcal).toBeUndefined(); // neither an average nor a deficit
+      await config(t, { deficit: 300 });
+      expect((await get(t, "lunch")).kcal).toEqual({ deficit: 300, deficitPerMeal: 100, total: 1200 }); // fixed budgets 30 pts = 1500 kcal
+      await config(t, { dailyExpenditure: 2300 });
+      await send(t, t.alice, "PUT", "/api/expenditure", { day: "2026-12-21", kcal: 2600 });
+      for (const slot of ["breakfast", "lunch", "dinner"]) expect((await get(t, slot)).kcal, slot).toEqual({ average: 2300, expenditure: 2600, custom: true, deficit: 300, deficitPerMeal: 100, total: 2300 });
+      expect((await get(t, "lunch", t.bob)).kcal).toBeUndefined(); // another person
     });
 
     it("refuses nonsense and needs a session", async () => {

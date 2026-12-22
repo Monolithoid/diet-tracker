@@ -53,6 +53,7 @@ function budgetsBox(cur: SettingsResponse, onSaved: (r: SettingsResponse) => voi
     el("label", {}, "Aliments par répartition (courses) : ", split),
     el("h3", {}, "Dîner selon la dépense"),
     el("p", { class: "note" }, "Avec une dépense moyenne, le dîner n'a plus de budget fixe : c'est la dépense du jour, moins le déficit, moins les points du petit-déjeuner et du déjeuner. Tu peux changer la dépense d'un jour dans la proposition du dîner. Laisse vide pour garder le budget fixe."),
+    el("p", { class: "note" }, "Le déficit est retiré à parts égales de chaque repas : 300 kcal = 6 points, soit 2 points de moins par repas."),
     el("label", {}, "Dépense journalière moyenne : ", expenditure, " kcal"),
     el("label", {}, "Déficit : ", deficit, " kcal"),
     el("button", { type: "submit" }, "Enregistrer"),
