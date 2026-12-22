@@ -171,14 +171,19 @@ export interface Proposal {
   /** Foods of the meal that are fresh or close to their date: eaten first. */
   urgent: string[];
 }
+/** A meal noted as eaten. `items` is empty for an older recipe saved without points. */
+export interface EatenMeal {
+  name: string;
+  items: { name: string; quantity: number; unit: Unit; points: number }[];
+}
 export interface ProposalsResponse {
   slot: Slot;
   day: string;
   /** The budget of this meal, in points, and the range the tolerance allows. */
   budget: { target: number; min: number; max: number };
   proposals: Proposal[];
-  /** Name of the meal already noted as eaten for this day and slot (any session): the browser shows it as done. */
-  eaten?: string;
+  /** The meal already noted as eaten for this day and slot (any session), with its quantities: the browser shows it as done. */
+  eaten?: EatenMeal;
   /** Why there is nothing balanced to propose (the recipes the person liked may still be listed above). */
   empty?: { reason: "no_sheets" | "no_food" | "no_balanced"; categories?: Category[] };
 }
