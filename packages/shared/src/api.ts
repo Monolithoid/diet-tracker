@@ -191,7 +191,7 @@ export interface ProposalsResponse {
   slot: Slot;
   day: string;
   /** The budget of this meal, in points, and the range the tolerance allows. */
-  budget: { target: number; min: number; max: number };
+  budget: { target: number; min: number; max: number; /** Points the deficit took off this meal (left out: none). */ deficitShare?: number };
   proposals: Proposal[];
   /** Dinner only, when an average expenditure is set: how the budget above was reached. */
   energy?: EnergyBalance;

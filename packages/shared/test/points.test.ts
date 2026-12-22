@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  budgetRange, CATEGORIES, dinnerBudget, DEFAULT_SETTINGS, DEFAULT_STRUCTURES, dailyBudget, foodSchema, KCAL_PER_POINT, pointsFor, quantityFor,
+  budgetRange, CATEGORIES, deficitShare, dinnerBudget, mealBudget, DEFAULT_SETTINGS, DEFAULT_STRUCTURES, dailyBudget, foodSchema, KCAL_PER_POINT, pointsFor, quantityFor,
   settingsSchema, structuresSchema, structureSchema,
 } from "../src";
 
@@ -76,5 +76,16 @@ describe("dinnerBudget", () => {
     expect(dinnerBudget(2300, 300, 20)).toBe(20);
     expect(dinnerBudget(2300, 0, 20.34)).toBe(25.7);
     expect(dinnerBudget(1000, 900, 30)).toBe(1);
+  });
+});
+
+describe("deficit share", () => {
+  it("takes an equal part off each meal", () => {
+    const s = { ...DEFAULT_SETTINGS, deficit: 600 }; // 12 points
+    expect(deficitShare(s)).toBe(4);
+    expect([mealBudget(s, "breakfast"), mealBudget(s, "lunch"), mealBudget(s, "dinner")]).toEqual([4, 8, 6]);
+    expect(deficitShare(DEFAULT_SETTINGS)).toBe(0);
+    expect(mealBudget({ ...DEFAULT_SETTINGS, deficit: 2000 }, "breakfast")).toBe(1);
+    expect(budgetRange(s, "lunch").max).toBeCloseTo(8.8);
   });
 });

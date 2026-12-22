@@ -22,7 +22,7 @@ export const settingsSchema = z.strictObject({
   foodsPerSplit: foodsPerSplitSchema,
   /** Average daily expenditure: when given, the dinner is what is left of it, minus the deficit, after the day's other meals. */
   dailyExpenditure: expenditureSchema.optional(),
-  /** Kcal taken off the day's expenditure; left out: 0. */
+  /** Kcal taken off the day, shared in equal parts by the meals (see `deficitShare`); left out: 0. */
   deficit: deficitSchema.optional(),
 });
 export type Settings = z.infer<typeof settingsSchema>;
@@ -40,8 +40,20 @@ export function dailyBudget(budgets: Budgets): number {
 
 export const dailyKcal = (budgets: Budgets): number => dailyBudget(budgets) * KCAL_PER_POINT;
 
+const round1 = (n: number) => Math.round(n * 10) / 10;
+
+/** Points the deficit takes off each meal: it is spread in equal parts over the day's meals (12 points of deficit: 4 less per meal). */
+export const deficitShare = (settings: Settings): number => (settings.deficit ?? 0) / KCAL_PER_POINT / SLOTS.length;
+
+/** The budget of a meal once its share of the deficit is taken off (at least 1 point, to one decimal). */
+export function mealBudget(settings: Settings, slot: Slot): number {
+  return Math.max(1, round1(settings.budgets[slot] - deficitShare(settings)));
+}
+
+export const mealBudgets = (settings: Settings): Budgets => ({ breakfast: mealBudget(settings, "breakfast"), lunch: mealBudget(settings, "lunch"), dinner: mealBudget(settings, "dinner") });
+
 /** Lowest and highest points a meal may total for its slot. */
-export function budgetRange(settings: Settings, slot: Slot, target: number = settings.budgets[slot]): { min: number; max: number } {
+export function budgetRange(settings: Settings, slot: Slot, target: number = mealBudget(settings, slot)): { min: number; max: number } {
   const b = target;
   return { min: b * (1 - settings.tolerance / 100), max: b * (1 + settings.tolerance / 100) };
 }
@@ -51,5 +63,5 @@ export function budgetRange(settings: Settings, slot: Slot, target: number = set
  * earlier meals of the day weigh. At least 1 point, to one decimal.
  */
 export function dinnerBudget(expenditure: number, deficit: number, eatenPoints: number): number {
-  return Math.max(1, Math.round(((expenditure - deficit) / KCAL_PER_POINT - eatenPoints) * 10) / 10);
+  return Math.max(1, round1((expenditure - deficit) / KCAL_PER_POINT - eatenPoints));
 }

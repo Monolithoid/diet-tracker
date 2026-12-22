@@ -253,7 +253,7 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
         "section",
         { class: "meal" },
         el("div", { class: "meal-head" }, el("h3", {}, p.name), like),
-        el("p", { class: "note" }, `${p.kind === "liked" ? "Recette aimée · " : ""}${pts(p.points)} (budget ${data!.budget.target}, entre ${data!.budget.min} et ${data!.budget.max})`),
+        el("p", { class: "note" }, `${p.kind === "liked" ? "Recette aimée · " : ""}${pts(p.points)} (budget ${data!.budget.target}${data!.budget.deficitShare ? `, dont −${data!.budget.deficitShare} pt de déficit` : ""}, entre ${data!.budget.min} et ${data!.budget.max})`),
         el("ul", {}, ...p.items.map((i) => ingredientRow(p, i))),
         p.urgent.length ? el("p", { class: "note" }, `À utiliser d'abord : ${p.urgent.join(", ")}.`) : null,
       ),
