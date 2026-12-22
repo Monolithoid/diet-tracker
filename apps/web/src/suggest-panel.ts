@@ -1,4 +1,4 @@
-import { CATEGORY_LABELS, SLOTS, slotForHour, type EatenMeal, type Missing, type Proposal, type ProposalsResponse, type Slot } from "@diet/shared";
+import { CATEGORY_LABELS, SLOTS, dinnerBudget, slotForHour, type EatenMeal, type Missing, type Proposal, type ProposalsResponse, type Slot } from "@diet/shared";
 import { doneComposed, getProposals, likeComposed, markDone, replaceIngredient, replacementOptions, setExpenditure } from "./api";
 import { el } from "./dom";
 import { iconButton } from "./icons";
@@ -80,7 +80,20 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
   const energyBox = (d: ProposalsResponse): HTMLElement | null => {
     const e = d.energy;
     if (!e) return null;
-    const input = el("input", { type: "number", min: "800", max: "10000", step: "50", value: String(e.expenditure), ariaLabel: "Dépense calorique du jour en kcal" });
+    // The slider covers the usual range, widened so the current value and the average are always on it.
+    const lo = Math.min(1500, e.expenditure, e.average);
+    const hi = Math.max(4000, e.expenditure, e.average);
+    const slider = el("input", { type: "range", min: String(lo), max: String(hi), step: "50", value: String(e.expenditure), ariaLabel: "Dépense calorique du jour en kcal" });
+    const value = el("strong", {}, `${e.expenditure} kcal`);
+    const sum = el("p", { class: "note", role: "status" });
+    const explain = (kcal: number) => {
+      value.textContent = `${kcal} kcal`;
+      const left = dinnerBudget(kcal, e.deficit, e.eaten);
+      sum.textContent = `${kcal === e.average ? `Moyenne ${e.average} kcal` : `${kcal} kcal (moyenne ${e.average})`} − déficit ${e.deficit} kcal − ${pts(e.eaten)} déjà au petit-déjeuner et au déjeuner = ${pts(left)} pour le dîner.`;
+    };
+    explain(e.expenditure);
+    slider.oninput = () => explain(Number(slider.value)); // the sum follows the thumb; the meal is recomposed when it is released
+    slider.onchange = () => void save(Number(slider.value));
     const save = async (kcal: number | null) => {
       try {
         await setExpenditure(nowDay(), kcal);
@@ -89,20 +102,16 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
         message.replaceChildren(el("p", { class: "status bad" }, errorText(err)));
       }
     };
-    const apply = el("button", { type: "button", class: "ghost" }, "Appliquer");
-    apply.onclick = () => {
-      const v = Number(input.value);
-      if (Number.isInteger(v) && v >= 800 && v <= 10000) void save(v);
-      else message.replaceChildren(el("p", { class: "status bad" }, "La dépense doit être un nombre entier de kcal, entre 800 et 10 000."));
-    };
     const reset = e.custom ? el("button", { type: "button", class: "ghost" }, `Revenir à la moyenne (${e.average})`) : null;
     if (reset) reset.onclick = () => void save(null);
     return el(
       "section",
       { class: "energy" },
-      el("label", {}, "Dépense du jour : ", input, " kcal"),
-      el("span", { class: "actions" }, ...(reset ? [apply, reset] : [apply])),
-      el("p", { class: "note" }, `Moyenne ${e.average} kcal${e.custom ? ", modifiée pour aujourd'hui" : ""} − déficit ${e.deficit} kcal − ${pts(e.eaten)} déjà au petit-déjeuner et au déjeuner = ${pts(d.budget.target)} pour le dîner.`),
+      el("div", { class: "energy-head" }, el("label", {}, "Dépense du jour"), value),
+      slider,
+      el("div", { class: "energy-scale" }, el("small", {}, String(lo)), el("small", {}, `moyenne ${e.average}`), el("small", {}, String(hi))),
+      sum,
+      reset ? el("p", { class: "actions" }, reset) : null,
     );
   };
 
