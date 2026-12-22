@@ -815,7 +815,9 @@ describe("generated meals", () => {
     const p = (await get(t)).proposals[0];
     expect((await get(t)).eaten).toBeUndefined();
     await send(t, t.alice, "POST", "/api/proposals/done", { slot: "lunch", day: "2026-12-21", name: p.name, items: asItems(p) });
-    expect((await get(t)).eaten).toBe(p.name);
+    const eaten = (await get(t)).eaten;
+    expect(eaten.name).toBe(p.name);
+    expect(eaten.items.map((i: Json) => ({ name: i.name, quantity: i.quantity, unit: i.unit }))).toEqual(asItems(p)); // the quantities stay visible
     expect((await get(t, "dinner")).eaten).toBeUndefined(); // another slot is still open
     expect((await get(t, "lunch", t.bob)).eaten).toBeUndefined(); // another person
   });

@@ -254,8 +254,10 @@ export class UserData {
   /** Liked recipes first (when feasible), then meals composed from the stock and the budget. */
   proposals(slot: Slot, day: string): ProposalsResponse {
     const r = this.proposalsOf(slot, day);
-    const done = this.db.prepare("SELECT meal_name FROM meal_log WHERE user_id = ? AND day = ? AND slot = ? ORDER BY done_at DESC, rowid DESC LIMIT 1").get(this.userId, day, slot) as Row | undefined;
-    return done ? { ...r, eaten: String(done.meal_name) } : r;
+    const done = this.db.prepare("SELECT id, meal_name FROM meal_log WHERE user_id = ? AND day = ? AND slot = ? ORDER BY done_at DESC, rowid DESC LIMIT 1").get(this.userId, day, slot) as Row | undefined;
+    if (!done) return r;
+    const items = this.db.prepare("SELECT name, quantity, unit, points FROM meal_log_items WHERE log_id = ? AND user_id = ? ORDER BY position").all(String(done.id), this.userId) as Row[];
+    return { ...r, eaten: { name: String(done.meal_name), items: items.map((i) => ({ name: String(i.name), quantity: Number(i.quantity), unit: i.unit as Ingredient["unit"], points: Number(i.points) })) } };
   }
 
   private proposalsOf(slot: Slot, day: string): ProposalsResponse {

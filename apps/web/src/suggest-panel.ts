@@ -1,4 +1,4 @@
-import { CATEGORY_LABELS, SLOTS, slotForHour, type Missing, type Proposal, type ProposalsResponse, type Slot } from "@diet/shared";
+import { CATEGORY_LABELS, SLOTS, slotForHour, type EatenMeal, type Missing, type Proposal, type ProposalsResponse, type Slot } from "@diet/shared";
 import { doneComposed, getProposals, likeComposed, markDone, replaceIngredient, replacementOptions } from "./api";
 import { el } from "./dom";
 import { iconButton } from "./icons";
@@ -17,7 +17,7 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
   let data: ProposalsResponse | null = null;
   let proposals: Proposal[] = [];
   let index = 0;
-  let eaten: string | null = null; // name of the meal just validated: shown as finished instead of a new proposal
+  let eaten: EatenMeal | null = null; // the meal just validated, with its quantities: shown as finished instead of a new proposal
   let liked = new Set<string>(); // composed meals liked in this view: the button turns into a mark
   let before = new Map<Proposal, Proposal>(); // a proposal made by a replacement -> the one it replaced (undo, one step at a time)
   const card = el("div", { class: "suggest" });
@@ -47,8 +47,9 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
     render();
   };
 
-  const afterDone = (name: string, missing: Missing[]) => {
-    eaten = name;
+  const afterDone = (p: Proposal, missing: Missing[]) => {
+    const name = p.name;
+    eaten = { name, items: p.items.map(({ name: n, quantity, unit, points }) => ({ name: n, quantity, unit, points })) };
     message.replaceChildren(
       el("p", { class: "status ok" }, `« ${name} » est noté fait, le stock est mis à jour.`),
       ...(missing.length
@@ -141,7 +142,13 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
         message.replaceChildren();
         render();
       };
-      card.replaceChildren(head, picker, el("section", { class: "meal" }, el("h3", {}, "Bon appétit !"), el("p", { class: "status ok" }, `« ${eaten} » est validé pour ${WHEN[slot]}.`)), el("p", { class: "actions" }, again));
+      card.replaceChildren(head, picker, el(
+          "section",
+          { class: "meal" },
+          el("h3", {}, "Bon appétit !"),
+          el("p", { class: "status ok" }, `« ${eaten.name} » est validé pour ${WHEN[slot]}.`),
+          eaten.items.length ? el("ul", {}, ...eaten.items.map((i) => el("li", {}, `${qty(i)} ${i.name} `, el("small", { class: "note" }, pts(i.points))))) : null,
+        ), el("p", { class: "actions" }, again));
       return;
     }
     if (!p) {
@@ -153,7 +160,7 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
       done.disabled = true; // one click, one meal
       try {
         const r = p.kind === "liked" ? await markDone(p.mealId!, slot, nowDay()) : await doneComposed(slot, nowDay(), p);
-        afterDone(p.name, r.missing);
+        afterDone(p, r.missing);
       } catch (e) {
         done.disabled = false;
         message.replaceChildren(el("p", { class: "status bad" }, errorText(e)));
