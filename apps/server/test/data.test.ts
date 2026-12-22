@@ -822,6 +822,75 @@ describe("generated meals", () => {
     expect((await get(t, "lunch", t.bob)).eaten).toBeUndefined(); // another person
   });
 
+  describe("dinner follows the day's expenditure", () => {
+    const setup = async () => {
+      const t = await people();
+      await load(t);
+      return t;
+    };
+    const config = (t: T, extra: object) => send(t, t.alice, "POST", "/api/settings/import", { doc: { format: "diet-tracker/settings@1", ...extra } });
+
+    it("keeps the fixed dinner budget until an average expenditure is given", async () => {
+      const t = await setup();
+      const r = await get(t, "dinner");
+      expect(r.budget.target).toBe(10);
+      expect(r.energy).toBeUndefined();
+    });
+
+    it("is the expenditure, minus the deficit, minus the budgets of the meals not noted yet", async () => {
+      const t = await setup();
+      await config(t, { dailyExpenditure: 2300, deficit: 300 });
+      const r = await get(t, "dinner");
+      expect(r.energy).toEqual({ expenditure: 2300, average: 2300, custom: false, deficit: 300, eaten: 20 });
+      expect(r.budget.target).toBe(20); // 2000 kcal = 40 points, 8 + 12 already planned
+      expect((await get(t, "lunch")).energy).toBeUndefined(); // only the dinner follows the expenditure
+      expect((await get(t, "lunch")).budget.target).toBe(12);
+    });
+
+    it("counts what was really eaten, and composes the dinner for what is left", async () => {
+      const t = await setup();
+      await config(t, { dailyExpenditure: 2300, deficit: 300 });
+      const lunch = (await get(t, "lunch")).proposals[0];
+      await send(t, t.alice, "POST", "/api/proposals/done", { slot: "lunch", day: "2026-12-21", name: lunch.name, items: asItems(lunch) });
+      const eatenPoints = Math.round(total(lunch) * 10) / 10;
+      const r = await get(t, "dinner");
+      expect(r.energy.eaten).toBeCloseTo(8 + eatenPoints, 1);
+      expect(r.budget.target).toBeCloseTo(Math.round((40 - 8 - total(lunch)) * 10) / 10, 1);
+      for (const p of r.proposals) expect(total(p)).toBeGreaterThanOrEqual(r.budget.min - 0.02);
+    });
+
+    it("changes with the expenditure given for one day only, and goes back to the average", async () => {
+      const t = await setup();
+      await config(t, { dailyExpenditure: 2300, deficit: 300 });
+      expect((await send(t, t.alice, "PUT", "/api/expenditure", { day: "2026-12-21", kcal: 2600 })).statusCode).toBe(200);
+      const r = await get(t, "dinner");
+      expect(r.energy).toMatchObject({ expenditure: 2600, average: 2300, custom: true });
+      expect(r.budget.target).toBe(26);
+      expect(((await send(t, t.alice, "GET", "/api/proposals?slot=dinner&day=2026-12-22")).json() as Json).energy.custom).toBe(false);
+      expect((await get(t, "dinner", t.bob)).energy).toBeUndefined(); // another person
+      await send(t, t.alice, "PUT", "/api/expenditure", { day: "2026-12-21", kcal: null });
+      expect((await get(t, "dinner")).budget.target).toBe(20);
+    });
+
+    it("never goes under one point, and `null` switches the fixed budget back", async () => {
+      const t = await setup();
+      await config(t, { dailyExpenditure: 900, deficit: 800 });
+      expect((await get(t, "dinner")).budget.target).toBe(1);
+      const r = (await config(t, { dailyExpenditure: null })).json() as Json;
+      expect(r.settings.dailyExpenditure).toBeUndefined();
+      expect(r.settings.deficit).toBe(800);
+      expect((await get(t, "dinner")).budget.target).toBe(10);
+    });
+
+    it("refuses nonsense and needs a session", async () => {
+      const t = await setup();
+      for (const body of [{ day: "2026-12-21", kcal: 100 }, { day: "2026-12-21", kcal: 2000.5 }, { day: "tomorrow", kcal: 2000 }, { day: "2026-12-21" }, { day: "2026-12-21", kcal: 2000, extra: 1 }])
+        expect((await send(t, t.alice, "PUT", "/api/expenditure", body)).statusCode, JSON.stringify(body)).toBe(400);
+      expect((await config(t, { deficit: 5000 })).statusCode).toBe(400);
+      expect((await t.app.inject({ method: "PUT", url: "/api/expenditure" } as never)).statusCode).toBe(401);
+    });
+  });
+
   it("uses the budget of the slot and refuses bad input", async () => {
     const t = await people();
     await load(t);

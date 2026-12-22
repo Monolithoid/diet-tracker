@@ -1,5 +1,5 @@
 import { CATEGORY_LABELS, SLOTS, slotForHour, type EatenMeal, type Missing, type Proposal, type ProposalsResponse, type Slot } from "@diet/shared";
-import { doneComposed, getProposals, likeComposed, markDone, replaceIngredient, replacementOptions } from "./api";
+import { doneComposed, getProposals, likeComposed, markDone, replaceIngredient, replacementOptions, setExpenditure } from "./api";
 import { el } from "./dom";
 import { iconButton } from "./icons";
 import { errorText, lackText, nowDay, qty, SLOT_FR } from "./shared-ui";
@@ -74,6 +74,36 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
     if (why?.reason === "no_food")
       return el("p", { class: "note" }, `Il manque des aliments connus en ${(why.categories ?? []).map((c) => CATEGORY_LABELS[c]).join(", ")} : ajoute-en au stock avec leur fiche. `, el("a", { href: "#sheets" }, "Fiches"));
     return el("p", { class: "note" }, `Aucune combinaison équilibrée avec ton stock actuel (entre ${d.budget.min} et ${d.budget.max} points). Ajoute des aliments, ou ajuste ton budget dans `, el("a", { href: "#settings" }, "Réglages"), ".");
+  };
+
+  /** Dinner only: what the day cost (the average, or what the person gave for today) and how the budget follows from it. */
+  const energyBox = (d: ProposalsResponse): HTMLElement | null => {
+    const e = d.energy;
+    if (!e) return null;
+    const input = el("input", { type: "number", min: "800", max: "10000", step: "50", value: String(e.expenditure), ariaLabel: "Dépense calorique du jour en kcal" });
+    const save = async (kcal: number | null) => {
+      try {
+        await setExpenditure(nowDay(), kcal);
+        await load(true);
+      } catch (err) {
+        message.replaceChildren(el("p", { class: "status bad" }, errorText(err)));
+      }
+    };
+    const apply = el("button", { type: "button", class: "ghost" }, "Appliquer");
+    apply.onclick = () => {
+      const v = Number(input.value);
+      if (Number.isInteger(v) && v >= 800 && v <= 10000) void save(v);
+      else message.replaceChildren(el("p", { class: "status bad" }, "La dépense doit être un nombre entier de kcal, entre 800 et 10 000."));
+    };
+    const reset = e.custom ? el("button", { type: "button", class: "ghost" }, `Revenir à la moyenne (${e.average})`) : null;
+    if (reset) reset.onclick = () => void save(null);
+    return el(
+      "section",
+      { class: "energy" },
+      el("label", {}, "Dépense du jour : ", input, " kcal"),
+      el("span", { class: "actions" }, ...(reset ? [apply, reset] : [apply])),
+      el("p", { class: "note" }, `Moyenne ${e.average} kcal${e.custom ? ", modifiée pour aujourd'hui" : ""} − déficit ${e.deficit} kcal − ${pts(e.eaten)} déjà au petit-déjeuner et au déjeuner = ${pts(d.budget.target)} pour le dîner.`),
+    );
   };
 
   /** One ingredient: its quantity and points, and a way to swap it for another food of the same category. */
@@ -152,7 +182,7 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
       return;
     }
     if (!p) {
-      card.replaceChildren(head, data ? emptyNote(data) : el("p", { class: "note" }, "Chargement…"), picker);
+      card.replaceChildren(head, data ? emptyNote(data) : el("p", { class: "note" }, "Chargement…"), ...(data ? [energyBox(data) ?? ""] : []), picker);
       return;
     }
     const done = iconButton("check", "C'est fait");
@@ -209,6 +239,7 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
     card.replaceChildren(
       head,
       picker,
+      energyBox(data!) ?? "",
       el(
         "section",
         { class: "meal" },

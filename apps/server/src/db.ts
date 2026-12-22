@@ -206,6 +206,18 @@ ALTER TABLE meals ADD COLUMN origin TEXT NOT NULL DEFAULT 'legacy' CHECK (origin
 ALTER TABLE meal_ingredients ADD COLUMN points REAL;
 ALTER TABLE meal_ingredients ADD COLUMN category TEXT CHECK (category IS NULL OR category IN ('vegetables','starches','proteins','fruits','fats','drinks','supplements'));
 `,
+  // 13: the dinner follows what the day cost: an average expenditure and a deficit (kcal, health data) in the settings, and
+  // the expenditure of one particular day when the person changes it.
+  `
+ALTER TABLE user_settings ADD COLUMN daily_expenditure INTEGER CHECK (daily_expenditure IS NULL OR daily_expenditure BETWEEN 800 AND 10000);
+ALTER TABLE user_settings ADD COLUMN deficit INTEGER NOT NULL DEFAULT 0 CHECK (deficit BETWEEN 0 AND 2000);
+CREATE TABLE day_expenditure (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  day TEXT NOT NULL,
+  kcal INTEGER NOT NULL CHECK (kcal BETWEEN 800 AND 10000),
+  PRIMARY KEY (user_id, day)
+);
+`,
 ];
 
 /** `upTo` stops after that many migrations: only for tests that check an upgrade from an older database. */

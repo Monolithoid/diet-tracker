@@ -3,7 +3,7 @@ import { ingredientSchema, mealSchema, SLOTS, stockItemSchema, UNITS, type Slot,
 import { isDay, isPlanDay, isRangeValid, type PlanRange } from "./planner";
 import type { CategoryPurchase, Proposed, Remaining } from "./purchase";
 import { isIsoDay, stockItem2Schema } from "./stock2";
-import type { Settings } from "./settings";
+import { expenditureSchema, type Settings } from "./settings";
 import { CATEGORIES, type Category } from "./points";
 import { quantitySchema } from "./core";
 import type { Structures } from "./structures";
@@ -176,18 +176,33 @@ export interface EatenMeal {
   name: string;
   items: { name: string; quantity: number; unit: Unit; points: number }[];
 }
+/** Kcal spent on a day, minus the deficit and the points already eaten that day, give the dinner budget. */
+export interface EnergyBalance {
+  /** Expenditure used for this day (kcal), and the average from the settings. */
+  expenditure: number;
+  average: number;
+  /** The expenditure of this day was changed by the person. */
+  custom: boolean;
+  deficit: number;
+  /** Points of breakfast and lunch: what was eaten, or the budget of a meal not noted yet. */
+  eaten: number;
+}
 export interface ProposalsResponse {
   slot: Slot;
   day: string;
   /** The budget of this meal, in points, and the range the tolerance allows. */
   budget: { target: number; min: number; max: number };
   proposals: Proposal[];
+  /** Dinner only, when an average expenditure is set: how the budget above was reached. */
+  energy?: EnergyBalance;
   /** The meal already noted as eaten for this day and slot (any session), with its quantities: the browser shows it as done. */
   eaten?: EatenMeal;
   /** Why there is nothing balanced to propose (the recipes the person liked may still be listed above). */
   empty?: { reason: "no_sheets" | "no_food" | "no_balanced"; categories?: Category[] };
 }
 
+/** The expenditure of one day; `kcal: null` goes back to the average. */
+export const expenditureBodySchema = z.strictObject({ day: daySchema, kcal: expenditureSchema.nullable() });
 export const proposalQuerySchema = z.strictObject({ slot: z.enum(SLOTS), day: daySchema });
 const composedItemSchema = z.strictObject({ name: z.string().trim().min(1).max(80), quantity: quantitySchema, unit: z.enum(UNITS) });
 /** A generated meal as shown: the server checks it against the stock and recomputes the points. */

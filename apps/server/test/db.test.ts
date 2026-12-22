@@ -13,7 +13,7 @@ describe("database", () => {
     a.close();
     const b = openDb(path);
     expect(b.prepare("SELECT email FROM users").all()).toEqual([{ email: "a@example.test" }]);
-    expect(b.prepare("PRAGMA user_version").get()).toEqual({ user_version: 12 }); // all migrations, once
+    expect(b.prepare("PRAGMA user_version").get()).toEqual({ user_version: 13 }); // all migrations, once
     b.close();
   });
 
@@ -97,6 +97,23 @@ describe("migration 12 (settings, exact meals, origin)", () => {
     expect(() => now.prepare("UPDATE meals SET origin = 'generated'").run()).toThrow();
     now.prepare("DELETE FROM meal_log").run(); // the exact meal follows its journal line
     expect(now.prepare("SELECT COUNT(*) AS n FROM meal_log_items").get()).toEqual({ n: 0 });
+    now.close();
+  });
+});
+
+describe("migration 13 (expenditure)", () => {
+  it("adds the settings columns without changing saved settings, and a per-day table that goes with the account", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "diet-db-")), "diet.db");
+    const old = openDb(path, 12);
+    old.prepare("INSERT INTO users (id, email, created_at) VALUES ('u1', 'a@example.test', 1)").run();
+    old.prepare("INSERT INTO user_settings (user_id, breakfast_budget, lunch_budget, dinner_budget, tolerance, foods_per_split, structures) VALUES ('u1', 8, 12, 10, 10, 3, '{}')").run();
+    old.close();
+    const now = openDb(path);
+    expect(now.prepare("SELECT daily_expenditure, deficit FROM user_settings").get()).toEqual({ daily_expenditure: null, deficit: 0 });
+    now.prepare("INSERT INTO day_expenditure (user_id, day, kcal) VALUES ('u1', '2026-12-21', 2400)").run();
+    expect(() => now.prepare("INSERT INTO day_expenditure (user_id, day, kcal) VALUES ('u1', '2026-12-22', 50)").run()).toThrow();
+    now.prepare("DELETE FROM users").run();
+    expect(now.prepare("SELECT COUNT(*) AS n FROM day_expenditure").get()).toEqual({ n: 0 });
     now.close();
   });
 });

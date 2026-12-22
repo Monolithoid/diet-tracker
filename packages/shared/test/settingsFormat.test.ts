@@ -61,6 +61,14 @@ describe("# Réglages", () => {
     const r = parseSettings(md);
     expect(r.ok && r.value).toEqual({ format: "diet-tracker/settings@1", budgets: { breakfast: 8, lunch: 12, dinner: 10 }, tolerance: 15, foodsPerSplit: 4 });
   });
+  it("reads the average expenditure and the deficit, in kcal", () => {
+    const r = parseSettings("# Réglages\n- Dépense journalière : 2300 kcal\n- Déficit : 300");
+    expect(r.ok && r.value).toEqual({ format: "diet-tracker/settings@1", dailyExpenditure: 2300, deficit: 300 });
+    expect(texts(parseSettings("# Réglages\n- Déficit : 300 %")).join()).toMatch(/invalide/);
+    expect(parseSettings("# Réglages\n- Déficit : 5000").ok).toBe(false);
+    const clear = parseSettings(JSON.stringify({ format: "diet-tracker/settings@1", dailyExpenditure: null }));
+    expect(clear.ok && clear.value.dailyExpenditure).toBeNull();
+  });
   it("a field given is the only one in the document (the rest stays as saved)", () => {
     const r = parseSettings("# Réglages\n- Tolérance : 5 %");
     expect(r.ok && r.value).toEqual({ format: "diet-tracker/settings@1", tolerance: 5 });
