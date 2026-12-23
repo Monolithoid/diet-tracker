@@ -222,6 +222,18 @@ CREATE TABLE day_expenditure (
   `
 ALTER TABLE stock_items ADD COLUMN min_quantity REAL CHECK (min_quantity IS NULL OR min_quantity > 0);
 `,
+  // 15: the barcodes a person has taught: which article, how much in the packet. Keyed like the food (name and unit),
+  // so they survive a stock replaced from a document.
+  `
+CREATE TABLE barcodes (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  code TEXT NOT NULL,
+  name_key TEXT NOT NULL,
+  unit TEXT NOT NULL CHECK (unit IN ('g', 'ml', 'piece')),
+  quantity REAL NOT NULL CHECK (quantity > 0),
+  PRIMARY KEY (user_id, code)
+);
+`,
 ];
 
 /** `upTo` stops after that many migrations: only for tests that check an upgrade from an older database. */

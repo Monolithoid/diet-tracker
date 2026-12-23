@@ -60,6 +60,10 @@ import {
   type StockSheetsMode,
   type StoredMeal,
   type StoredStockItem,
+  type StoredBarcode,
+  type SaveBarcode,
+  type ScanBody,
+  type ScanResult,
   type PatchStock,
 } from "@diet/shared";
 import { tx, type DB } from "./db";
@@ -67,6 +71,7 @@ import { HttpError } from "./service";
 
 export const MAX_MEALS = 500;
 export const MAX_STOCK_ITEMS = 1000;
+const MAX_BARCODES = 3000;
 /** Same bound as the format: what is stored must always be exportable and importable again. */
 export const MAX_QUANTITY = 100000;
 export const MAX_CHECKS = 1000;
@@ -535,17 +540,10 @@ export class UserData {
       for (const item of [...list.categories.flatMap((c) => c.proposed), ...list.others].filter((p) => p.checked)) {
         const row = this.stockRow(normName(item.name));
         if (!row || row.unit !== item.unit) continue; // everything listed comes from the stock
-        // Past its date, or used up: what was there counts for nothing, and its date must not apply to what was just bought.
-        const expiresOn = row.expires_on === null || row.expires_on === undefined ? null : String(row.expires_on);
-        const stale = Number(row.quantity) <= 0 || (expiresOn !== null && expiresOn < now.day);
-        const total = round3((stale ? 0 : Number(row.quantity)) + item.quantity);
-        if (total > MAX_QUANTITY) {
+        if (!this.addBought(String(row.id), item.quantity, now.day)) {
           skipped.push({ name: item.name, reason: `le total dépasserait ${MAX_QUANTITY} ${unitLabel(item.unit)}` });
           continue;
         }
-        this.db
-          .prepare("UPDATE stock_items SET quantity = ?, expires_on = ?, updated_at = ? WHERE id = ? AND user_id = ?")
-          .run(total, stale ? null : expiresOn, this.now(), String(row.id), this.userId);
         this.db.prepare("DELETE FROM shopping_checks WHERE user_id = ? AND name_key = ? AND unit = ?").run(this.userId, normName(item.name), item.unit);
         bought++;
       }
@@ -866,8 +864,84 @@ export class UserData {
   }
 
   deleteStock(id: string): StoredStockItem[] {
-    const r = this.db.prepare("DELETE FROM stock_items WHERE id = ? AND user_id = ?").run(id, this.userId);
-    if (Number(r.changes) === 0) throw new HttpError(404, "item_not_found");
+    tx(this.db, () => {
+      // Removing an article by hand forgets its barcodes too.
+      this.db.prepare("DELETE FROM barcodes WHERE user_id = ? AND (name_key, unit) IN (SELECT name_key, unit FROM stock_items WHERE id = ? AND user_id = ?)").run(this.userId, id, this.userId);
+      const r = this.db.prepare("DELETE FROM stock_items WHERE id = ? AND user_id = ?").run(id, this.userId);
+      if (Number(r.changes) === 0) throw new HttpError(404, "item_not_found");
+    });
     return this.listStock();
+  }
+
+  // ---- Barcodes ----
+
+  /** Only the codes whose article is in the stock: the others read as unknown until it comes back. */
+  listBarcodes(): StoredBarcode[] {
+    const rows = this.db
+      .prepare(
+        `SELECT b.code, b.quantity, b.unit, s.id, s.name FROM barcodes b
+         JOIN stock_items s ON s.user_id = b.user_id AND s.name_key = b.name_key AND s.unit = b.unit WHERE b.user_id = ? ORDER BY b.quantity, b.code`,
+      )
+      .all(this.userId) as Row[];
+    return rows.map((r) => ({ code: String(r.code), itemId: String(r.id), name: String(r.name), unit: r.unit as Unit, quantity: Number(r.quantity) }));
+  }
+
+  /** A code means one thing: saving it again moves it. */
+  saveBarcode(b: SaveBarcode): StoredBarcode[] {
+    tx(this.db, () => {
+      const row = this.db.prepare("SELECT name_key, unit FROM stock_items WHERE id = ? AND user_id = ?").get(b.itemId, this.userId) as Row | undefined;
+      if (!row) throw new HttpError(404, "item_not_found");
+      this.db
+        .prepare(
+          `INSERT INTO barcodes (user_id, code, name_key, unit, quantity) VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT (user_id, code) DO UPDATE SET name_key = excluded.name_key, unit = excluded.unit, quantity = excluded.quantity`,
+        )
+        .run(this.userId, b.code, String(row.name_key), String(row.unit), round3(b.quantity));
+      const n = this.db.prepare("SELECT COUNT(*) AS n FROM barcodes WHERE user_id = ?").get(this.userId) as { n: number };
+      if (n.n > MAX_BARCODES) throw new HttpError(409, "too_many_entries");
+    });
+    return this.listBarcodes();
+  }
+
+  deleteBarcode(code: string): StoredBarcode[] {
+    this.db.prepare("DELETE FROM barcodes WHERE user_id = ? AND code = ?").run(this.userId, code);
+    return this.listBarcodes();
+  }
+
+  /** Adds scanned packets to their articles, in one transaction. */
+  scanIntoStock({ lines, day }: ScanBody): ScanResult {
+    const skipped: ScanResult["skipped"] = [];
+    let added = 0;
+    tx(this.db, () => {
+      const known = new Map(this.listBarcodes().map((b) => [b.code, b]));
+      const totals = new Map<string, { name: string; unit: Unit; quantity: number }>();
+      for (const l of lines) {
+        const b = known.get(l.code);
+        if (!b) {
+          skipped.push({ name: l.code, reason: "code inconnu" });
+          continue;
+        }
+        const t = totals.get(b.itemId) ?? { name: b.name, unit: b.unit, quantity: 0 };
+        t.quantity += b.quantity * l.count;
+        totals.set(b.itemId, t);
+      }
+      for (const [id, t] of totals) if (this.addBought(id, t.quantity, day)) added++;
+      else skipped.push({ name: t.name, reason: `le total dépasserait ${MAX_QUANTITY} ${unitLabel(t.unit)}` });
+    });
+    return { added, skipped, items: this.listStock() };
+  }
+
+  /**
+   * Puts what was just bought on a line; false when the total would pass the limit. A past-date or used-up stock counts
+   * for nothing, and its date must not apply to what was just bought.
+   */
+  private addBought(id: string, quantity: number, day: string): boolean {
+    const row = this.db.prepare("SELECT quantity, expires_on FROM stock_items WHERE id = ? AND user_id = ?").get(id, this.userId) as Row;
+    const expiresOn = typeof row.expires_on === "string" ? row.expires_on : null;
+    const stale = Number(row.quantity) <= 0 || (expiresOn !== null && expiresOn < day);
+    const total = round3((stale ? 0 : Number(row.quantity)) + quantity);
+    if (total > MAX_QUANTITY) return false;
+    this.db.prepare("UPDATE stock_items SET quantity = ?, expires_on = ?, updated_at = ? WHERE id = ? AND user_id = ?").run(total, stale ? null : expiresOn, this.now(), id, this.userId);
+    return true;
   }
 }

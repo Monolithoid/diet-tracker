@@ -45,7 +45,7 @@ const TEXTS: Record<Lang, Text> = {
         body: [
           "- Ton compte Google : adresse e-mail, nom et photo de profil. Ils servent à te reconnaître et à t'afficher dans le menu ; la photo n'est montrée qu'à toi.",
           "- Ton pseudo et ton avatar, si tu en choisis.",
-          "- Ton stock (avec la fiche de chaque aliment), les recettes que tu as aimées, la plage de repas de tes courses, ta liste de courses cochée et l'historique des repas validés (quantités et points) : c'est ce que tu saisis, importes ou valides.",
+          "- Ton stock (avec la fiche de chaque aliment), les recettes que tu as aimées, les codes-barres que tu as associés à tes articles, la plage de repas de tes courses, ta liste de courses cochée et l'historique des repas validés (quantités et points) : c'est ce que tu saisis, importes ou valides. La caméra, si tu l'autorises pour scanner, est lue sur ton appareil : aucune image n'est envoyée.",
           "- Tes budgets de points, ta tolérance et la structure de tes repas, avec les calories de tes aliments : ce sont des données de santé, que toi seul vois.",
           "- Des dates de connexion et de dernière visite, pour la page d'administration.",
           "- Un cookie de session (httpOnly, 30 jours) qui te garde connecté. Le site n'utilise aucun cookie publicitaire ni de mesure d'audience.",
@@ -91,7 +91,7 @@ const TEXTS: Record<Lang, Text> = {
         body: [
           "- Your Google account: e-mail address, name and profile picture. They are used to recognise you and show you in the menu; the picture is shown to you only.",
           "- Your nickname and avatar, if you choose them.",
-          "- Your stock (with the sheet of each food), the recipes you liked, the range of meals of your shopping list, your ticked shopping items and the history of validated meals (quantities and points): whatever you type, import or validate.",
+          "- Your stock (with the sheet of each food), the recipes you liked, the barcodes you linked to your articles, the range of meals of your shopping list, your ticked shopping items and the history of validated meals (quantities and points): whatever you type, import or validate. The camera, if you allow it for scanning, is read on your device: no image is sent.",
           "- Your points budgets, tolerance, meal structure, daily expenditure and deficit, with the calories of your foods: this is health data, and only you can see it.",
           "- Sign-in and last-visit dates, for the administration page.",
           "- A session cookie (httpOnly, 30 days) that keeps you signed in. The site uses no advertising cookies and no analytics.",

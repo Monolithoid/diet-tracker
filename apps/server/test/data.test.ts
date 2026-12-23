@@ -63,6 +63,7 @@ describe("who can reach the data", () => {
     const routes: [string, string][] = [
       ["GET", "/api/meals"], ["DELETE", "/api/meals/x"], ["POST", "/api/proposals/like-eaten"],
       ["GET", "/api/stock"], ["POST", "/api/stock/import"], ["POST", "/api/stock"], ["PATCH", "/api/stock/x"], ["DELETE", "/api/stock/x"],
+      ["GET", "/api/barcodes"], ["PUT", "/api/barcodes"], ["DELETE", "/api/barcodes/12345678"], ["POST", "/api/stock/scan"],
     ];
     for (const [method, url] of routes) expect((await app.inject({ method, url } as never)).statusCode, `${method} ${url}`).toBe(401);
   });
@@ -169,7 +170,7 @@ describe("who can reach the data", () => {
     const dir = join(__dirname, "../src");
     const offenders: string[] = [];
     for (const f of readdirSync(dir).filter((n) => n.endsWith(".ts") && !["userData.ts", "db.ts"].includes(n))) {
-      if (/\b(FROM|INTO|UPDATE|JOIN|TABLE)\s+(meals|meal_ingredients|stock_items|meal_log|plan_entries|plan_settings|shopping_checks|foods|user_settings|meal_log_items)\b/i.test(readFileSync(join(dir, f), "utf8"))) offenders.push(f);
+      if (/\b(FROM|INTO|UPDATE|JOIN|TABLE)\s+(meals|meal_ingredients|stock_items|meal_log|plan_entries|plan_settings|shopping_checks|foods|user_settings|meal_log_items|barcodes)\b/i.test(readFileSync(join(dir, f), "utf8"))) offenders.push(f);
     }
     expect(offenders, "go through UserData instead").toEqual([]);
   });
@@ -1092,5 +1093,29 @@ describe("generated meals", () => {
     expect((await send(t, t.bob, "POST", "/api/proposals/done", body)).statusCode).toBe(409); // Bob has no such food
     expect(((await send(t, t.bob, "GET", "/api/meals")).json() as Json).meals).toEqual([]);
     for (const [m, u] of [["GET", "/api/proposals"], ["POST", "/api/proposals/replace"], ["POST", "/api/proposals/done"], ["POST", "/api/proposals/like"]]) expect((await t.app.inject({ method: m, url: u } as never)).statusCode).toBe(401);
+  });
+});
+
+describe("barcodes", () => {
+  it("learns a packet, adds scanned packets to the stock, and stays one person's", async () => {
+    const t = await people();
+    const json = async (method: string, url: string, payload?: unknown, cookie = t.alice) => (await send(t, cookie, method, url, payload)).json() as Json;
+    await json("POST", "/api/stock", { name: "riz", quantity: 100, unit: "g" });
+    const item = ((await json("GET", "/api/stock")).items as Json[])[0]!;
+    expect((await send(t, t.bob, "PUT", "/api/barcodes", { code: "3000000000017", itemId: item.id, quantity: 500 })).statusCode).toBe(404);
+    expect((await send(t, t.alice, "PUT", "/api/barcodes", { code: "abc", itemId: item.id, quantity: 500 })).statusCode).toBe(400);
+    await json("PUT", "/api/barcodes", { code: "3000000000017", itemId: item.id, quantity: 500 });
+    await json("PUT", "/api/barcodes", { code: "3000000000024", itemId: item.id, quantity: 1000 });
+    const scan = { lines: [{ code: "3000000000017", count: 2 }, { code: "3000000000024", count: 1 }, { code: "99999999", count: 1 }], day: "2026-12-17" };
+    expect(await json("POST", "/api/stock/scan", scan)).toMatchObject({ added: 1, skipped: [{ name: "99999999" }], items: [{ name: "riz", quantity: 2100 }] });
+    expect((await json("GET", "/api/barcodes", undefined, t.bob)).barcodes).toEqual([]);
+    expect((await json("POST", "/api/stock/scan", scan, t.bob)).added).toBe(0);
+    // A replaced stock keeps the codes; an article removed by hand forgets them.
+    await json("POST", "/api/stock/import", { doc: stock([["riz", 5, "g"]]), mode: "replace" });
+    const again = ((await json("GET", "/api/barcodes")).barcodes as Json[]);
+    expect(again.map((b) => b.quantity)).toEqual([500, 1000]);
+    await json("DELETE", `/api/stock/${again[0]!.itemId}`);
+    await json("POST", "/api/stock", { name: "riz", quantity: 1, unit: "g" });
+    expect((await json("GET", "/api/barcodes")).barcodes).toEqual([]);
   });
 });

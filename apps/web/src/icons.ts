@@ -1,7 +1,7 @@
 /** Small line icons drawn with SVG elements (nothing is parsed from text). */
 const NS = "http://www.w3.org/2000/svg";
 
-export type IconName = "play" | "gear" | "trash" | "check" | "next" | "edit" | "die" | "plus" | "meal" | "stock" | "cart" | "import" | "admin" | "format" | "lock";
+export type IconName = "play" | "gear" | "trash" | "check" | "next" | "edit" | "die" | "plus" | "meal" | "stock" | "cart" | "import" | "admin" | "format" | "lock" | "barcode";
 
 const node = (tag: string, attrs: Record<string, string>) => {
   const n = document.createElementNS(NS, tag);
@@ -51,6 +51,9 @@ function shapes(name: IconName): Element[] {
       return [path("M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6z")];
     case "lock":
       return [node("rect", { x: "5", y: "11", width: "14", height: "9", rx: "1.5" }), path("M8 11V8a4 4 0 0 1 8 0v3")];
+    case "barcode":
+      // Corner marks of a viewfinder around bars.
+      return [path("M3 7V5h3M18 5h3v2M21 17v2h-3M6 19H3v-2"), path("M7 8v8M9.5 8v8M13 8v8M17 8v8")];
     case "format":
       return [path("M7 3h7l4 4v14H7z"), path("M14 3v4h4"), path("M9.5 12h5M9.5 16h5")];
   }

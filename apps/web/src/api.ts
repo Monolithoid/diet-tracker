@@ -1,4 +1,4 @@
-import type { PatchStock, AdminUser, BuyResponse, DoneResponse, MealPoint, PlanRange, ShoppingResponse, StockItem, Unit, Slot, Me, AnyStockDoc, StockImportMode, StockSheetsMode, StockImportResult, StoredMeal, StoredStockItem, SettingsDoc, SettingsResponse, StructuresDoc, Proposal, ProposalsResponse, Missing } from "@diet/shared";
+import type { SaveBarcode, ScanBody, ScanResult, StoredBarcode, PatchStock, AdminUser, BuyResponse, DoneResponse, MealPoint, PlanRange, ShoppingResponse, StockItem, Unit, Slot, Me, AnyStockDoc, StockImportMode, StockSheetsMode, StockImportResult, StoredMeal, StoredStockItem, SettingsDoc, SettingsResponse, StructuresDoc, Proposal, ProposalsResponse, Missing } from "@diet/shared";
 
 export class ApiError extends Error {
   constructor(
@@ -51,6 +51,12 @@ export const importStock = (doc: AnyStockDoc, mode: StockSheetsMode) => call<Sto
 export const addStock = (item: StockItem) => call<Items>("POST", "/api/stock", item);
 export const updateStock = (id: string, patch: PatchStock) => call<Items>("PATCH", `/api/stock/${encodeURIComponent(id)}`, patch);
 export const deleteStock = (id: string) => call<Items>("DELETE", `/api/stock/${encodeURIComponent(id)}`);
+
+type Barcodes = { barcodes: StoredBarcode[] };
+export const getBarcodes = () => call<Barcodes>("GET", "/api/barcodes");
+export const saveBarcode = (b: SaveBarcode) => call<Barcodes>("PUT", "/api/barcodes", b);
+export const deleteBarcode = (code: string) => call<Barcodes>("DELETE", `/api/barcodes/${encodeURIComponent(code)}`);
+export const scanIntoStock = (body: ScanBody) => call<ScanResult>("POST", "/api/stock/scan", body);
 
 export const markDone = (id: string, slot: Slot, day: string) => call<DoneResponse>("POST", `/api/meals/${encodeURIComponent(id)}/done`, { slot, day });
 

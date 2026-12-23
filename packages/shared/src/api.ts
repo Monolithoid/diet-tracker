@@ -105,6 +105,32 @@ export const patchStockBodySchema = z
   .refine((b) => Object.keys(b).some((k) => k !== "expectedQuantity" && (b as Record<string, unknown>)[k] !== undefined), "rien à changer");
 export type PatchStock = z.infer<typeof patchStockBodySchema>;
 
+// ---- Barcodes ----
+
+export const barcodeSchema = z.string().regex(/^\d{4,32}$/, "code-barres : des chiffres seulement");
+/** `quantity`: what one packet holds, in the unit of the article. */
+export const saveBarcodeBodySchema = z.strictObject({ code: barcodeSchema, itemId: z.string().min(1).max(100), quantity: z.number().min(0.001).max(100000) });
+export type SaveBarcode = z.infer<typeof saveBarcodeBodySchema>;
+/** Packets scanned, to add to the stock at once. `day`: today for the browser. */
+export const scanBodySchema = z.strictObject({
+  lines: z.array(z.strictObject({ code: barcodeSchema, count: z.number().int().min(1).max(1000) })).min(1).max(200),
+  day: z.string().refine(isIsoDay, "date invalide (AAAA-MM-JJ)"),
+});
+export type ScanBody = z.infer<typeof scanBodySchema>;
+export interface StoredBarcode {
+  code: string;
+  itemId: string;
+  name: string;
+  unit: Unit;
+  quantity: number;
+}
+export interface ScanResult {
+  /** Articles whose stock went up. */
+  added: number;
+  skipped: { name: string; reason: string }[];
+  items: StoredStockItem[];
+}
+
 export interface StockImportResult {
   added: number;
   updated: number;
