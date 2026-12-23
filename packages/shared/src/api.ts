@@ -65,7 +65,7 @@ export const storedMealSchema = mealSchema.extend({ id: z.string(), liked: z.boo
 export type StoredMeal = z.infer<typeof storedMealSchema>;
 
 /** A stock line with the sheet of its food when there is one. */
-export const storedStockItemSchema = stockItem2Schema.extend({ id: z.string() });
+export const storedStockItemSchema = stockItem2Schema.extend({ id: z.string(), minQuantity: z.number().optional() });
 export type StoredStockItem = z.infer<typeof storedStockItemSchema>;
 
 /** The documents are checked again by the server (schema and duplicates); this only checks the envelope. */
@@ -81,7 +81,8 @@ export const addStockBodySchema = stockItemSchema;
  * Everything on a stock line can change except its name and unit (they identify the food for the meals and the history).
  * `expectedQuantity` is the quantity the page was showing: if the line holds something else by now (another device, a
  * meal noted), the change is refused (409 `stock_changed`) instead of overwriting it. `null` clears a date, the moments
- * or the purchase lot. The sheet fields (category, calories...) are saved on the food, whatever the line.
+ * the purchase lot or the minimum.
+ * `minQuantity` belongs to the line (no sheet needed) and is not part of the copy formats. The sheet fields (category, calories...) are saved on the food, whatever the line.
  */
 const stockAmount = z.number().min(0.001).max(100000);
 export const patchStockBodySchema = z
@@ -99,6 +100,7 @@ export const patchStockBodySchema = z
     slots: z.array(z.enum(SLOTS)).min(1).max(SLOTS.length).refine((a) => new Set(a).size === a.length, "moment en double").nullable().optional(),
     purchaseLot: stockAmount.nullable().optional(),
     liked: z.boolean().optional(),
+    minQuantity: stockAmount.nullable().optional(),
   })
   .refine((b) => Object.keys(b).some((k) => k !== "expectedQuantity" && (b as Record<string, unknown>)[k] !== undefined), "rien à changer");
 export type PatchStock = z.infer<typeof patchStockBodySchema>;
@@ -134,6 +136,8 @@ export interface ShoppingResponse {
   remaining: Remaining;
   /** Only the categories the remaining meals ask something of. */
   categories: ShoppingCategory[];
+  /** Lines without a food sheet that are under their minimum: no category, no points. */
+  others: { name: string; unit: Unit; quantity: number; checked: boolean }[];
   /** Stock lines without a food sheet: they count for nothing. */
   withoutSheet: number;
 }

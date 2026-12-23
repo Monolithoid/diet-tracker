@@ -114,7 +114,8 @@ export function mountShoppingPanel(root: HTMLElement) {
     return label.charAt(0).toUpperCase() + label.slice(1);
   };
 
-  const line = (c: ShoppingCategory, p: ShoppingCategory["proposed"][number], buy: HTMLButtonElement) => {
+  /** `c` is absent for a line without a food sheet: no category, no points. */
+  const line = (c: ShoppingCategory | null, p: ShoppingResponse["others"][number] & { points?: number; diversity?: boolean; minimum?: boolean }, buy: HTMLButtonElement) => {
     const box = el("input", { type: "checkbox", checked: p.checked, ariaLabel: `${qty(p)} ${p.name}` });
     box.onchange = async () => {
       const sent = checkShopping(p.name, p.unit, box.checked);
@@ -132,14 +133,14 @@ export function mountShoppingPanel(root: HTMLElement) {
         box.disabled = false;
       }
     };
-    return [box, qty(p), el("span", {}, p.name, p.diversity ? el("small", { class: "note" }, "pour varier (facultatif)") : null), el("small", { class: "note" }, labelOf(c)), el("small", { class: "note" }, pts(p.points))];
+    return [box, qty(p), el("span", {}, p.name, p.diversity ? el("small", { class: "note" }, "pour varier (facultatif)") : null, !c || p.minimum ? el("small", { class: "note" }, "minimum en stock") : null), el("small", { class: "note" }, c ? labelOf(c) : ""), el("small", { class: "note" }, p.points === undefined ? "" : pts(p.points))];
   };
 
-  const anyChecked = () => !!data?.categories.some((c) => c.proposed.some((p) => p.checked));
+  const anyChecked = () => !!data && [...data.categories.flatMap((c) => c.proposed), ...data.others].some((p) => p.checked);
 
   const renderList = () => {
     if (!data) return;
-    const { remaining, categories, withoutSheet } = data;
+    const { remaining, categories, others, withoutSheet } = data;
     const summary = (["breakfast", "lunch", "dinner"] as const).map((s) => `${remaining[s]} ${PLURAL[s]}`).join(", ");
     const buy = el("button", { type: "button" }, "Ajouter les cochés au stock");
     buy.disabled = !anyChecked();
@@ -158,6 +159,7 @@ export function mountShoppingPanel(root: HTMLElement) {
     };
     // One list for everything, category after category (the essential foods of each before the optional ones).
     const lines = categories.flatMap((c) => [...c.proposed].sort((x, y) => Number(x.diversity ?? false) - Number(y.diversity ?? false)).map((p) => line(c, p, buy)));
+    lines.push(...others.map((p) => line(null, p, buy)));
     const unknown = categories.filter((c) => c.unknown);
     listBox.replaceChildren(
       lines.length ? rows(lines, "shopping") : el("p", { class: "note" }, "Rien à acheter."),
@@ -178,7 +180,7 @@ export function mountShoppingPanel(root: HTMLElement) {
       ...(withoutSheet > 0 ? [el("p", { class: "note" }, `${withoutSheet} article(s) du stock sans fiche ne comptent pas. `, el("a", { href: "#stock" }, "Compléter les fiches"), ".")] : []),
       ...(lines.length ? [el("p", { class: "note" }, "Coche ce que tu as acheté : « Ajouter les cochés au stock » ajoute la quantité affichée.")] : []),
       el("p", { class: "note" }, `Le premier repas est dans 7 jours au plus, et la période ne dépasse pas ${MAX_RANGE_MEALS} repas.`),
-      el("p", { class: "note" }, "La liste vient de tes budgets en points et de ta structure de repas (", el("a", { href: "#settings" }, "Réglages"), "), moins ce que ton stock couvre. Les repas passés ou déjà faits ne comptent pas."),
+      el("p", { class: "note" }, "La liste vient de tes budgets en points et de ta structure de repas (", el("a", { href: "#settings" }, "Réglages"), "), moins ce que ton stock couvre. Les repas passés ou déjà faits ne comptent pas. S'y ajoute tout article sous son minimum (à régler dans le ", el("a", { href: "#stock" }, "Stock"), ")."),
     );
   };
 

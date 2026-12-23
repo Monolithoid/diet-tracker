@@ -11,6 +11,7 @@ import {
   type MealPoint,
   type PurchaseFood,
   planPurchase,
+  restockQuantity,
   remainingMeals,
   type StockItem2,
   type AnyStockDoc,
@@ -481,12 +482,12 @@ export class UserData {
         : [
             {
               name: i.name, category: i.category, unit: i.unit, kcal: i.kcal, referenceQuantity: i.referenceQuantity, quantity: i.quantity,
-              ...(i.standardPortion ? { standardPortion: i.standardPortion } : {}), ...(i.purchaseLot ? { purchaseLot: i.purchaseLot } : {}), ...(i.liked ? { liked: true } : {}), ...(i.fresh ? { fresh: true } : {}), ...(i.expiresOn ? { expiresOn: i.expiresOn } : {}),
+              ...(i.standardPortion ? { standardPortion: i.standardPortion } : {}), ...(i.purchaseLot ? { purchaseLot: i.purchaseLot } : {}), ...(i.liked ? { liked: true } : {}), ...(i.fresh ? { fresh: true } : {}), ...(i.expiresOn ? { expiresOn: i.expiresOn } : {}), ...(i.minQuantity ? { minQuantity: i.minQuantity } : {}),
             },
           ],
     );
     const withoutSheet = stock.length - foods.length;
-    if (!range) return { range, remaining: { breakfast: 0, lunch: 0, dinner: 0 }, categories: [], withoutSheet };
+    if (!range) return { range, remaining: { breakfast: 0, lunch: 0, dinner: 0 }, categories: [], others: [], withoutSheet };
     const eaten = this.db.prepare("SELECT day, slot FROM meal_log WHERE user_id = ? AND day >= ? AND day <= ?").all(this.userId, range.start.day, range.end.day) as Row[];
     const remaining = remainingMeals(range, now, new Set(eaten.map((e) => `${e.day}|${e.slot}`)));
     const { settings, structures } = this.getSettings();
@@ -496,14 +497,20 @@ export class UserData {
     });
     const ticked = new Set((this.db.prepare("SELECT name_key, unit FROM shopping_checks WHERE user_id = ?").all(this.userId) as Row[]).map((r) => `${r.name_key}|${r.unit}`));
     const categories = purchases.map((c) => ({ ...c, proposed: c.proposed.map((p) => ({ ...p, quantity: round3(p.quantity), checked: ticked.has(`${normName(p.name)}|${p.unit}`) })) }));
+    const others = stock
+      .filter((i) => i.category === undefined || i.kcal === undefined || i.referenceQuantity === undefined)
+      .flatMap((i) => {
+        const quantity = restockQuantity(i, now.day);
+        return quantity > 0 ? [{ name: i.name, unit: i.unit, quantity: round3(quantity), checked: ticked.has(`${normName(i.name)}|${i.unit}`) }] : [];
+      });
     // A tick only lives as long as its line: a food that is not proposed any more loses its tick.
-    const live = new Set(categories.flatMap((c) => c.proposed.map((p) => `${normName(p.name)}|${p.unit}`)));
+    const live = new Set([...categories.flatMap((c) => c.proposed), ...others].map((p) => `${normName(p.name)}|${p.unit}`));
     for (const k of ticked) {
       if (live.has(k)) continue;
       const at = k.lastIndexOf("|");
       this.db.prepare("DELETE FROM shopping_checks WHERE user_id = ? AND name_key = ? AND unit = ?").run(this.userId, k.slice(0, at), k.slice(at + 1));
     }
-    return { range, remaining, categories, withoutSheet };
+    return { range, remaining, categories, others, withoutSheet };
   }
 
   setCheck(name: string, unit: Unit, checked: boolean) {
@@ -524,9 +531,10 @@ export class UserData {
     let bought = 0;
     tx(this.db, () => {
       // Computed once, before anything is added: buying one food must not change the quantity of the next.
-      for (const item of this.shopping(now).categories.flatMap((c) => c.proposed).filter((p) => p.checked)) {
+      const list = this.shopping(now);
+      for (const item of [...list.categories.flatMap((c) => c.proposed), ...list.others].filter((p) => p.checked)) {
         const row = this.stockRow(normName(item.name));
-        if (!row || row.unit !== item.unit) continue; // proposed foods come from the stock
+        if (!row || row.unit !== item.unit) continue; // everything listed comes from the stock
         // Past its date, or used up: what was there counts for nothing, and its date must not apply to what was just bought.
         const expiresOn = row.expires_on === null || row.expires_on === undefined ? null : String(row.expires_on);
         const stale = Number(row.quantity) <= 0 || (expiresOn !== null && expiresOn < now.day);
@@ -630,6 +638,7 @@ export class UserData {
           unit: r.unit as Ingredient["unit"],
           ...(Number(r.fresh) === 1 ? { fresh: true } : {}),
           ...(typeof r.expires_on === "string" ? { expiresOn: r.expires_on } : {}),
+          ...(typeof r.min_quantity === "number" ? { minQuantity: r.min_quantity } : {}),
           ...(sheet
             ? {
                 category: r.category as Food["category"],
@@ -752,6 +761,8 @@ export class UserData {
     const skipped: { name: string; reason: string }[] = [];
     const strict = doc.format === STOCK2_FORMAT;
     tx(this.db, () => {
+      // The minimums are not part of the documents: replacing the stock keeps them for the lines that come back.
+      const minimums = this.db.prepare("SELECT name_key, unit, min_quantity FROM stock_items WHERE user_id = ? AND min_quantity IS NOT NULL").all(this.userId) as Row[];
       if (mode === "replace") this.db.prepare("DELETE FROM stock_items WHERE user_id = ?").run(this.userId);
       for (const item of doc.items as StockItem2[]) {
         const row = this.stockRow(normName(item.name));
@@ -792,6 +803,10 @@ export class UserData {
           updated++;
         }
       }
+      if (mode === "replace") {
+        const restore = this.db.prepare("UPDATE stock_items SET min_quantity = ? WHERE user_id = ? AND name_key = ? AND unit = ?");
+        for (const m of minimums) restore.run(Number(m.min_quantity), this.userId, String(m.name_key), String(m.unit));
+      }
       this.checkStockSize();
     });
     return { added, updated, skipped, items: this.listStock() };
@@ -824,7 +839,8 @@ export class UserData {
       const quantity = patch.quantity === undefined ? Number(row.quantity) : round3(patch.quantity);
       const fresh = patch.fresh === undefined ? Number(row.fresh) : Number(patch.fresh);
       const expiresOn = patch.expiresOn === undefined ? (typeof row.expires_on === "string" ? row.expires_on : null) : patch.expiresOn;
-      this.db.prepare("UPDATE stock_items SET quantity = ?, fresh = ?, expires_on = ?, updated_at = ? WHERE id = ? AND user_id = ?").run(quantity, fresh, expiresOn, this.now(), id, this.userId);
+      const min = patch.minQuantity === undefined ? (typeof row.min_quantity === "number" ? row.min_quantity : null) : patch.minQuantity;
+      this.db.prepare("UPDATE stock_items SET quantity = ?, fresh = ?, expires_on = ?, min_quantity = ?, updated_at = ? WHERE id = ? AND user_id = ?").run(quantity, fresh, expiresOn, min, this.now(), id, this.userId);
       const sheetKeys = ["category", "kcal", "referenceQuantity", "standardPortion", "minPortion", "maxPortion", "slots", "purchaseLot", "liked"] as const;
       if (sheetKeys.every((k) => patch[k] === undefined)) return;
       const cur = this.listStock().find((i) => i.id === id)!;

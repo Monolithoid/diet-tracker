@@ -453,6 +453,24 @@ describe("shopping from points", () => {
     expect((await none.shopping()).withoutSheet).toBe(1);
   });
 
+  it("lists what is under its minimum, with or without a sheet, and buys it back", async () => {
+    const t = await setup([food("riz", "starches", 350, 100)]);
+    await send(t, t.alice, "POST", "/api/stock", { name: "sel", quantity: 10, unit: "g" }); // no food sheet
+    const url = `/api/stock/${(await t.stockLine("sel")).id}`;
+    expect((await send(t, t.alice, "PATCH", url, { minQuantity: 0 })).statusCode).toBe(400);
+    await send(t, t.alice, "PATCH", url, { minQuantity: 50 });
+    expect((await t.shopping()).others).toEqual([{ name: "sel", unit: "g", quantity: 40, checked: false }]);
+    await t.tick("sel");
+    expect((await t.buy()).bought).toBe(1);
+    expect(await t.stockLine("sel")).toMatchObject({ quantity: 50, minQuantity: 50 });
+    expect((await t.shopping()).others).toEqual([]);
+    // Replacing the stock from a document, which knows nothing of minimums, keeps them.
+    await send(t, t.alice, "POST", "/api/stock/import", { doc: { format: "diet-tracker/stock@1", items: [{ name: "sel", quantity: 5, unit: "g" }] }, mode: "replace" });
+    expect(await t.stockLine("sel")).toMatchObject({ quantity: 5, minQuantity: 50 });
+    await send(t, t.alice, "PATCH", `/api/stock/${(await t.stockLine("sel")).id}`, { minQuantity: null });
+    expect((await t.stockLine("sel")).minQuantity).toBeUndefined();
+  });
+
   it("puts the foods eaten most often first", async () => {
     const t = await setup();
     expect((await t.category("proteins")).proposed[0].name).toBe("poulet"); // alphabetical

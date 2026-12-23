@@ -13,7 +13,7 @@ describe("database", () => {
     a.close();
     const b = openDb(path);
     expect(b.prepare("SELECT email FROM users").all()).toEqual([{ email: "a@example.test" }]);
-    expect(b.prepare("PRAGMA user_version").get()).toEqual({ user_version: 13 }); // all migrations, once
+    expect(b.prepare("PRAGMA user_version").get()).toEqual({ user_version: 14 }); // all migrations, once
     b.close();
   });
 

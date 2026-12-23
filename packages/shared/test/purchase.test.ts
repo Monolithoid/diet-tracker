@@ -224,3 +224,19 @@ describe("variety: foods that keep, to vary", () => {
     expect(r.proposed.map((p) => p.name)).toEqual(["quinoa", "vieux"]); // "vieux" is past its date: it counts for nothing, so it can be bought again
   });
 });
+
+describe("minimum in stock", () => {
+  it("forces the food up to its minimum, in whole lots, and lets the others fill what is left", () => {
+    const r = planPurchase(ctx([food("riz", { quantity: 20, minQuantity: 100 }), food("pain")]));
+    const c = get(r, "starches"); // need 3 points, 0.4 in stock
+    expect(c.proposed[0]).toMatchObject({ name: "riz", quantity: 80, minimum: true });
+    expect(c.proposed.slice(1).map((p) => p.name)).toEqual(["pain"]);
+    expect(c.bought).toBeGreaterThanOrEqual(c.toBuy);
+    expect(get(planPurchase(ctx([food("riz", { minQuantity: 100, purchaseLot: 500 })])), "starches").proposed).toEqual([{ name: "riz", unit: "g", quantity: 500, points: 10, minimum: true }]);
+  });
+  it("is asked even when no meal needs the category, and past-date stock does not count", () => {
+    const r = planPurchase(ctx([food("pomme", { category: "fruits", quantity: 500, minQuantity: 200, expiresOn: "2026-12-20" })]));
+    expect(get(r, "fruits")).toMatchObject({ need: 0, toBuy: 0, proposed: [{ name: "pomme", quantity: 200, minimum: true }] });
+    expect(planPurchase(ctx([food("pomme", { category: "fruits", quantity: 200, minQuantity: 200 })])).some((c) => c.category === "fruits")).toBe(false);
+  });
+});
