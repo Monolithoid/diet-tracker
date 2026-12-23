@@ -42,18 +42,43 @@ interface Detector {
   detect(source: HTMLVideoElement): Promise<{ rawValue: string }[]>;
 }
 
-/** The camera, where the browser can read barcodes by itself (Chrome on Android); elsewhere only a line saying so. */
+/**
+ * The browser's own reader where there is one (Chrome on Android, macOS); elsewhere (Chrome on Windows and Linux,
+ * Firefox) a library, only downloaded then.
+ */
+async function newDetector(): Promise<Detector> {
+  const Native = (window as unknown as { BarcodeDetector?: new (o: { formats: string[] }) => Detector }).BarcodeDetector;
+  if (Native) return new Native({ formats: ["ean_13", "ean_8", "upc_a", "upc_e"] });
+  const [{ BrowserMultiFormatOneDReader }, { BarcodeFormat, DecodeHintType }] = await Promise.all([import("@zxing/browser"), import("@zxing/library")]);
+  const reader = new BrowserMultiFormatOneDReader(
+    new Map<number, unknown>([
+      [DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.EAN_13, BarcodeFormat.EAN_8, BarcodeFormat.UPC_A, BarcodeFormat.UPC_E]],
+      [DecodeHintType.TRY_HARDER, true],
+    ]) as never,
+  );
+  return {
+    detect: async (video) => {
+      try {
+        return [{ rawValue: reader.decode(video).getText() }];
+      } catch {
+        return []; // no barcode in this picture
+      }
+    },
+  };
+}
+
+/** The camera. */
 function watchCamera(box: HTMLElement, onCode: (code: string) => void) {
   const say = (text: string) => box.replaceChildren(el("p", { class: "note" }, text));
-  const Native = (window as unknown as { BarcodeDetector?: new (o: { formats: string[] }) => Detector }).BarcodeDetector;
-  if (!Native || !navigator.mediaDevices?.getUserMedia) return say("Ce navigateur ne lit pas les codes-barres avec la caméra : utilise une douchette.");
+  if (!navigator.mediaDevices?.getUserMedia) return say("Ce navigateur ne donne pas accès à la caméra. Une douchette fonctionne quand même.");
   const video = el("video", { class: "scan-video", muted: true, playsInline: true, ariaLabel: "Caméra : vise le code-barres" });
   box.replaceChildren(video);
   /** A code counts once while it stays in view: it must disappear before it counts again. */
   const seen = new Map<string, number>();
   const run = async () => {
-    const detector = new Native({ formats: ["ean_13", "ean_8", "upc_a", "upc_e"] });
-    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+    const detector = await newDetector();
+    // A wide picture: the bars of a code are thin, and a webcam often cannot focus very close.
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1280 } } });
     try {
       video.srcObject = stream;
       await video.play();
