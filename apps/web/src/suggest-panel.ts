@@ -1,7 +1,8 @@
-import { CATEGORY_LABELS, KCAL_PER_POINT, SLOTS, dinnerBudget, mealTitle, slotForHour, type EatenMeal, type Missing, type Proposal, type ProposalsResponse, type Slot } from "@diet/shared";
+import { CATEGORY_LABELS, KCAL_PER_POINT, SLOTS, mealTitle, slotForHour, type EatenMeal, type Missing, type Proposal, type ProposalsResponse, type Slot } from "@diet/shared";
 import { doneComposed, getProposals, likeComposed, likeEaten, markDone, replaceIngredient, replacementOptions, setExpenditure } from "./api";
 import { el, rows } from "./dom";
 import { iconButton } from "./icons";
+import { kcalBar } from "./kcal-bar";
 import { errorText, lackText, nowDay, qty, SLOT_FR } from "./shared-ui";
 
 const WHEN: Record<Slot, string> = { breakfast: "ce matin", lunch: "ce midi", dinner: "ce soir" };
@@ -78,61 +79,36 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
     return el("p", { class: "note" }, `Aucune combinaison équilibrée avec ton stock actuel (entre ${d.budget.min} et ${d.budget.max} points). Ajoute des aliments, ou ajuste ton budget dans `, el("a", { href: "#settings" }, "Réglages"), ".");
   };
 
-  /** For every meal: the kcal the budgets come from. Average expenditure, deficit and its part per meal, the day's total, and this meal. */
-  const kcalBox = (d: ProposalsResponse): HTMLElement | null => {
-    const k = d.kcal;
-    if (!k) return null;
-    const columns: [string, string, string?][] = [
-      ...(k.average === undefined ? [] : [["Dépense moyenne", `${k.average} kcal`, k.custom ? `${k.expenditure} aujourd'hui` : undefined] as [string, string, string?]]),
-      ["Déficit", `−${k.deficit} kcal`, `−${k.deficitPerMeal} par repas`],
-      ["Journée", `${k.total} kcal`, pts(k.total / KCAL_PER_POINT)],
-      ["Ce repas", kcalOf(d.budget.target), pts(d.budget.target)],
-    ];
-    return el(
-      "table",
-      { class: "rows kcal" },
-      el("thead", {}, el("tr", {}, ...columns.map(([label]) => el("th", {}, label)))),
-      el("tbody", {}, el("tr", {}, ...columns.map(([, value, more]) => el("td", {}, value, more ? el("small", { class: "note" }, more) : null)))),
-    );
+  /** A new expenditure for today. A meal changed by hand stays as it is; otherwise the proposals are composed again. */
+  const saveExpenditure = async (kcal: number | null) => {
+    try {
+      await setExpenditure(nowDay(), kcal);
+      if (!before.size) return await load(true);
+      const n = ++seq;
+      const r = await getProposals(slot, nowDay());
+      if (n !== seq) return;
+      data = r;
+    } catch (e) {
+      message.replaceChildren(el("p", { class: "status bad" }, errorText(e)));
+    }
+    render(); // also puts the knob back after a failure
   };
 
-  /** Dinner only: what the day cost (the average, or what the person gave for today) and how the budget follows from it. */
-  const energyBox = (d: ProposalsResponse): HTMLElement | null => {
-    const e = d.energy;
-    if (!e) return null;
-    // The slider covers the usual range, widened so the current value and the average are always on it.
-    const lo = Math.min(1500, e.expenditure, e.average);
-    const hi = Math.max(4000, e.expenditure, e.average);
-    const slider = el("input", { type: "range", min: String(lo), max: String(hi), step: "50", value: String(e.expenditure), ariaLabel: "Dépense calorique du jour en kcal" });
-    const value = el("strong", {}, `${e.expenditure} kcal`);
-    const sum = el("p", { class: "note", role: "status" });
-    const explain = (kcal: number) => {
-      value.textContent = `${kcal} kcal`;
-      const left = dinnerBudget(kcal, e.deficit, e.eaten);
-      sum.textContent = `${kcal === e.average ? `Moyenne ${e.average} kcal` : `${kcal} kcal (moyenne ${e.average})`} − déficit ${e.deficit} kcal − ${pts(e.eaten)} déjà au petit-déjeuner et au déjeuner = ${pts(left)} pour le dîner.`;
-    };
-    explain(e.expenditure);
-    slider.oninput = () => explain(Number(slider.value)); // the sum follows the thumb; the meal is recomposed when it is released
-    slider.onchange = () => void save(Number(slider.value));
-    const save = async (kcal: number | null) => {
-      try {
-        await setExpenditure(nowDay(), kcal);
-        await load(true);
-      } catch (err) {
-        message.replaceChildren(el("p", { class: "status bad" }, errorText(err)));
-      }
-    };
-    const reset = e.custom ? el("button", { type: "button", class: "ghost" }, `Revenir à la moyenne (${e.average})`) : null;
-    if (reset) reset.onclick = () => void save(null);
-    return el(
-      "section",
-      { class: "energy" },
-      el("div", { class: "energy-head" }, el("label", {}, "Dépense du jour"), value),
-      slider,
-      el("div", { class: "energy-scale" }, el("small", {}, String(lo)), el("small", {}, `moyenne ${e.average}`), el("small", {}, String(hi))),
-      sum,
-      reset ? el("p", { class: "actions" }, reset) : null,
-    );
+  /** The day on one bar, with `meal` as this meal (points); nothing without an average expenditure or a deficit. */
+  const dayBar = (d: ProposalsResponse, meal: number, eatenMeal = false): HTMLElement | string => {
+    const k = d.kcal;
+    if (!k) return "";
+    const toKcal = (points: number) => Math.round(points * KCAL_PER_POINT);
+    // A meal shown as eaten is already in what was noted for this slot: it is not counted twice.
+    const already = k.eatenOthers + (eatenMeal ? Math.max(0, k.eatenHere - meal) : k.eatenHere);
+    return kcalBar({
+      already: toKcal(already),
+      meal: toKcal(meal),
+      target: k.total,
+      deficit: k.deficit,
+      ...(k.average === undefined ? {} : { average: k.average, expenditure: k.expenditure! }),
+      onExpenditure: (kcal) => void saveExpenditure(kcal),
+    });
   };
 
   /** Takes one ingredient out of the meal: the others keep their quantities, the total follows. */
@@ -259,7 +235,7 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
         message.replaceChildren();
         render();
       };
-      card.replaceChildren(head, picker, el(
+      card.replaceChildren(head, picker, data ? dayBar(data, sumPoints(eaten.items), eaten.items.length > 0) : "", el(
           "section",
           { class: "meal" },
           el("div", { class: "meal-head" }, el("h3", {}, "Bon appétit !"), eaten.items.length ? likeAfter(eaten) : null),
@@ -269,7 +245,7 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
       return;
     }
     if (!p) {
-      card.replaceChildren(head, data ? emptyNote(data) : el("p", { class: "note" }, "Chargement…"), ...(data ? [kcalBox(data) ?? "", energyBox(data) ?? ""] : []), picker);
+      card.replaceChildren(head, data ? emptyNote(data) : el("p", { class: "note" }, "Chargement…"), ...(data ? [dayBar(data, 0)] : []), picker);
       return;
     }
     const done = iconButton("check", "C'est fait");
@@ -326,8 +302,7 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
     card.replaceChildren(
       head,
       picker,
-      kcalBox(data!) ?? "",
-      energyBox(data!) ?? "",
+      dayBar(data!, p.points),
       el(
         "section",
         { class: "meal" },
