@@ -175,6 +175,8 @@ export interface Proposal {
 export interface EatenMeal {
   name: string;
   items: { name: string; quantity: number; unit: Unit; points: number }[];
+  /** A liked recipe with these quantities already exists. */
+  liked: boolean;
 }
 /** Kcal spent on a day, minus the deficit and the points already eaten that day, give the dinner budget. */
 export interface EnergyBalance {

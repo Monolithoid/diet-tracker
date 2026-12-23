@@ -1,21 +1,42 @@
-import { CATEGORIES, CATEGORY_LABELS, missingSheets, SLOTS, UNITS, type PatchStock, type StoredStockItem, type Unit } from "@diet/shared";
+import { CATEGORIES, CATEGORY_LABELS, SLOTS, UNITS, type Category, type PatchStock, type StoredStockItem, type Unit } from "@diet/shared";
 import { addStock, ApiError, deleteStock, getStock, updateStock } from "./api";
 import { el } from "./dom";
+import { mountSheetsBlock } from "./sheets-panel";
 import { iconButton } from "./icons";
 import { copyButtons, errorText, SLOT_FR, UNIT_FR } from "./shared-ui";
 
 /** Today in the browser's time zone, written like the best-before dates. */
 const today = () => new Date().toLocaleDateString("sv-SE");
 
-export function mountStockPanel(root: HTMLElement) {
+type Sort = "default" | "name" | "category";
+const SORTS: [Sort, string][] = [["default", "Par défaut"], ["name", "Article"], ["category", "Catégorie"]];
+let sort: Sort = "default"; // kept while the site stays open
+
+const collator = new Intl.Collator("fr", { sensitivity: "base" });
+const rank = (c: Category | undefined) => (c ? CATEGORIES.indexOf(c) : CATEGORIES.length); // without a sheet: last
+const byName = (a: StoredStockItem, b: StoredStockItem) => collator.compare(a.name, b.name);
+const ORDER: Record<Sort, (a: StoredStockItem, b: StoredStockItem) => number> = {
+  // Category, then quantity (what runs out first), then article.
+  default: (a, b) => rank(a.category) - rank(b.category) || a.quantity - b.quantity || byName(a, b),
+  name: byName,
+  category: (a, b) => rank(a.category) - rank(b.category) || byName(a, b),
+};
+const categoryName = (c: Category | undefined) => (c ? CATEGORY_LABELS[c].charAt(0).toUpperCase() + CATEGORY_LABELS[c].slice(1) : "Sans fiche");
+
+/** The stock: the list, or with `id` the page holding every detail of one line. */
+export function mountStockPanel(root: HTMLElement, id?: string) {
   let items: StoredStockItem[] = [];
   const message = el("p", { class: "status bad", role: "alert" });
   const list = el("div", { class: "table-wrap" });
   const copy = el("div");
-  let editing: string | null = null; // id of the line whose details are open
+  const toList = () => (location.hash = "stock");
+  let sheets: ReturnType<typeof mountSheetsBlock>;
 
   /** All the details of a line: conservation, date, and the food sheet. Saved together, on the line's food. */
   const editor = (i: StoredStockItem): HTMLElement => {
+    const quantity = el("input", { type: "number", min: "0", step: "any", required: true, value: String(i.quantity), ariaLabel: `Quantité de ${i.name}` });
+    const keeping = el("select", { ariaLabel: `Conservation de ${i.name}` }, el("option", { value: "long" }, "Longue conservation"), el("option", { value: "fresh" }, "Frais"));
+    keeping.value = i.fresh ? "fresh" : "long";
     const num = (v: number | undefined, label: string, extra: Record<string, string> = {}) => el("input", { type: "number", min: "0", step: "any", value: v === undefined ? "" : String(v), ariaLabel: `${label} de ${i.name}`, ...extra });
     const u = UNIT_FR[i.unit];
     const field = (label: string, input: HTMLElement, hint?: string) => el("label", { class: "field" }, el("span", {}, label), input, hint ? el("small", { class: "note" }, hint) : null);
@@ -35,15 +56,25 @@ export function mountStockPanel(root: HTMLElement) {
     const liked = el("input", { type: "checkbox", checked: !!i.liked, ariaLabel: `${i.name} : aliment aimé` });
     const msg = el("p", { class: "status bad", role: "alert" });
     const save = el("button", { type: "submit" }, "Enregistrer");
-    const cancel = el("button", { type: "button", class: "ghost" }, "Fermer");
-    cancel.onclick = () => {
-      editing = null;
-      render();
+    const cancel = el("button", { type: "button", class: "ghost" }, "Retour au stock");
+    cancel.onclick = toList;
+    const remove = iconButton("trash", `Retirer ${i.name} de la liste`, { cls: "ghost bad", text: "Supprimer" });
+    remove.onclick = async () => {
+      remove.disabled = true;
+      try {
+        await deleteStock(i.id);
+        toList();
+      } catch (e) {
+        remove.disabled = false;
+        msg.textContent = errorText(e);
+      }
     };
     const form = el(
       "form",
       { class: "editor" },
       el("div", { class: "grid" },
+        field(`Quantité (${u})`, quantity),
+        field("Conservation", keeping),
         field("Péremption", date, "vide : pas de date"),
         field("Catégorie", category),
         field(`Calories (kcal)`, kcal),
@@ -55,13 +86,15 @@ export function mountStockPanel(root: HTMLElement) {
       ),
       el("p", {}, el("span", { class: "note" }, "Moments où il convient (aucun coché : tous) : "), ...slotBoxes.map(([, , l]) => l), el("label", { class: "check" }, liked, " Aimé")),
       msg,
-      el("p", { class: "actions" }, save, cancel),
+      el("p", { class: "actions" }, save, cancel, remove),
     );
     form.onsubmit = async (ev) => {
       ev.preventDefault();
       const n = (inp: HTMLInputElement) => (inp.value.trim() === "" ? undefined : Number(inp.value));
       const checked = slotBoxes.filter(([, b]) => b.checked).map(([s]) => s);
-      const patch: PatchStock = { expiresOn: date.value === "" ? null : date.value, purchaseLot: n(lot) ?? null, slots: checked.length && checked.length < SLOTS.length ? checked : null, liked: liked.checked };
+      const patch: PatchStock = { expiresOn: date.value === "" ? null : date.value, purchaseLot: n(lot) ?? null, slots: checked.length && checked.length < SLOTS.length ? checked : null, liked: liked.checked, fresh: keeping.value === "fresh" };
+      // The quantity is only sent when the person changed it, and refused if the stock moved meanwhile.
+      if (Number(quantity.value) !== i.quantity) Object.assign(patch, { quantity: Number(quantity.value), expectedQuantity: i.quantity });
       if (category.value) {
         const k = n(kcal);
         const r = n(ref);
@@ -80,16 +113,14 @@ export function mountStockPanel(root: HTMLElement) {
       }
       save.disabled = true;
       try {
-        items = (await updateStock(i.id, patch)).items;
-        editing = null;
-        message.textContent = "";
-        render();
+        await updateStock(i.id, patch);
+        toList();
       } catch (e) {
         save.disabled = false;
         msg.textContent = e instanceof ApiError && e.code === "invalid_sheet" ? `Fiche refusée : ${(Array.isArray(e.detail) ? e.detail : []).join(" ; ") || "valeurs incohérentes"}` : errorText(e);
       }
     };
-    return el("td", { colSpan: 8 }, form);
+    return form;
   };
 
   const run = async (action: () => Promise<{ items: StoredStockItem[] }>) => {
@@ -105,51 +136,56 @@ export function mountStockPanel(root: HTMLElement) {
     }
   };
 
+  const order = el("div", { class: "actions sort", role: "group", ariaLabel: "Trier le stock" });
+  const renderOrder = () =>
+    order.replaceChildren(
+      el("span", { class: "note" }, "Trier : "),
+      ...SORTS.map(([key, label]) => {
+        const b = el("button", { type: "button", class: key === sort ? "" : "ghost" }, label);
+        b.setAttribute("aria-pressed", String(key === sort));
+        b.onclick = () => {
+          sort = key;
+          render();
+        };
+        return b;
+      }),
+    );
+
+  const line = (i: StoredStockItem) => {
+    const input = el("input", { type: "number", min: "0", step: "any", value: String(i.quantity), ariaLabel: `Quantité de ${i.name}` });
+    input.onchange = () => {
+      // An empty or invalid field must never mean "0" (used up): put the old value back.
+      if (input.value.trim() === "" || !input.checkValidity()) {
+        input.value = String(i.quantity);
+        return;
+      }
+      void run(() => updateStock(i.id, { quantity: Number(input.value), expectedQuantity: i.quantity }));
+    };
+    const used = el("button", { type: "button", class: "ghost" }, "Épuisé");
+    used.title = "Mettre à 0 : l'article reste dans la liste";
+    used.disabled = i.quantity <= 0;
+    used.onclick = () => void run(() => updateStock(i.id, { quantity: 0, expectedQuantity: i.quantity }));
+    const edit = iconButton("edit", `Modifier ${i.name}`, { cls: "ghost" });
+    edit.onclick = () => (location.hash = `stock/${i.id}`);
+    const expired = i.expiresOn !== undefined && i.expiresOn < today();
+    const note = i.quantity <= 0 ? "épuisé" : expired ? "périmé" : null;
+    return el("tr", { class: note ? "lack" : "" }, el("td", {}, i.name, note ? el("small", {}, note) : null), el("td", { class: "quantity" }, input, ` ${UNIT_FR[i.unit]}`), el("td", { class: "tool" }, used), el("td", { class: "tool" }, edit));
+  };
+
   const render = () => {
+    sheets.update(items);
     if (!items.length) {
-      list.replaceChildren(el("p", { class: "note" }, "Ton stock est vide. Importe-le depuis l'onglet ", el("a", { href: "#import" }, "Importer"), ", ou ajoute des articles ci-dessous."));
+      order.replaceChildren();
+      list.replaceChildren(el("p", { class: "note" }, "Ton stock est vide. Importe-le depuis l'onglet ", el("a", { href: "#import" }, "Importer"), ", ou ajoute des articles ci-dessus."));
       copy.replaceChildren();
       return;
     }
-    const rows = items.flatMap((i) => {
-      const input = el("input", { type: "number", min: "0", step: "any", value: String(i.quantity), ariaLabel: `Quantité de ${i.name}` });
-      input.onchange = () => {
-        // An empty or invalid field must never mean "0" (which removes the line): put the old value back.
-        if (input.value.trim() === "" || !input.checkValidity()) {
-          input.value = String(i.quantity);
-          return;
-        }
-        void run(() => updateStock(i.id, { quantity: Number(input.value), expectedQuantity: i.quantity }));
-      };
-      const used = el("button", { type: "button", class: "ghost" }, "Épuisé");
-      used.title = "Mettre à 0 : l'article reste dans la liste";
-      used.disabled = i.quantity <= 0;
-      used.onclick = () => void run(() => updateStock(i.id, { quantity: 0, expectedQuantity: i.quantity }));
-      const edit = iconButton("edit", `Modifier les détails de ${i.name}`, { cls: "ghost" });
-      edit.setAttribute("aria-expanded", String(editing === i.id));
-      edit.onclick = () => {
-        editing = editing === i.id ? null : i.id;
-        render();
-      };
-      const remove = iconButton("trash", `Retirer ${i.name} de la liste`, { cls: "ghost bad" });
-      remove.onclick = () => void run(() => deleteStock(i.id));
-      const keeping = el("select", { ariaLabel: `Conservation de ${i.name}` }, el("option", { value: "long" }, "Longue conservation"), el("option", { value: "fresh" }, "Frais"));
-      keeping.value = i.fresh ? "fresh" : "long";
-      keeping.onchange = () => void run(() => updateStock(i.id, { fresh: keeping.value === "fresh" }));
-      const out = i.quantity <= 0;
-      const category = i.category ? CATEGORY_LABELS[i.category] : "—";
-      const kcal = i.kcal !== undefined && i.referenceQuantity !== undefined ? `${i.kcal} kcal / ${i.referenceQuantity} ${UNIT_FR[i.unit]}` : "—";
-      const expired = i.expiresOn !== undefined && i.expiresOn < today();
-      const expiry = i.expiresOn ? (expired ? `${i.expiresOn} (périmé)` : i.expiresOn) : "—";
-      const row = el("tr", { class: out || expired ? "lack" : "" }, el("td", {}, i.name, out ? " (épuisé)" : null), el("td", {}, category), el("td", {}, input), el("td", {}, UNIT_FR[i.unit]), el("td", {}, kcal), el("td", {}, keeping), el("td", {}, expiry), el("td", { class: "row-actions" }, used, edit, remove));
-      return editing === i.id ? [row, el("tr", { class: "editing" }, editor(i))] : [row];
-    });
-    list.replaceChildren(el("table", {}, el("thead", {}, el("tr", {}, ...["Article", "Catégorie", "Quantité", "Unité", "Calories", "Conservation", "Péremption", ""].map((h) => el("th", {}, h)))), el("tbody", {}, ...rows)));
-    const lacking = missingSheets(items).length;
-    copy.replaceChildren(
-      ...(lacking ? [el("p", { class: "note" }, `${lacking} article(s) sans fiche. `, el("a", { href: "#sheets" }, "Compléter les fiches"))] : []),
-      copyButtons("stock", () => items),
-    );
+    renderOrder();
+    const sorted = [...items].sort(ORDER[sort]);
+    // Sorted by category, each one gets a heading row: the list itself only shows the article and its quantity.
+    const body = sorted.flatMap((i, k) => (sort !== "name" && (k === 0 || sorted[k - 1]!.category !== i.category) ? [el("tr", { class: "group" }, el("th", { colSpan: 4 }, categoryName(i.category))), line(i)] : [line(i)]));
+    list.replaceChildren(el("table", { class: "rows stock" }, el("tbody", {}, ...body)));
+    copy.replaceChildren(copyButtons("stock", () => items));
   };
 
   const name = el("input", { type: "text", required: true, maxLength: 80, placeholder: "article (ex. riz)", ariaLabel: "Nom de l'article", autocomplete: "off" });
@@ -172,13 +208,34 @@ export function mountStockPanel(root: HTMLElement) {
     });
   };
 
+  if (id !== undefined) {
+    const page = el("div", {}, el("p", { class: "note" }, "Chargement…"));
+    root.append(page);
+    void getStock().then(
+      (r) => {
+        const found = r.items.find((i) => i.id === id);
+        const back = el("a", { href: "#stock" }, "Retour au stock");
+        page.replaceChildren(...(found ? [el("h1", {}, found.name), editor(found)] : [el("p", { class: "status bad" }, "Cet article n'existe plus."), el("p", {}, back)]));
+      },
+      (e) => page.replaceChildren(el("p", { class: "status bad" }, errorText(e))),
+    );
+    return;
+  }
+
+  const sheetsBox = el("div");
+  sheets = mountSheetsBlock(sheetsBox, (next) => {
+    items = next;
+    render();
+  });
   root.append(
     el("h1", {}, "Stock"),
-    el("p", { class: "note" }, "Ce que tu as. Un article à 0 reste dans la liste, en rouge (épuisé) ; « Épuisé » met un article à 0 d'un clic ; la corbeille le supprime. Ajouter un article déjà présent additionne les quantités. Les articles épuisés ne sont pas copiés. Marque « Frais » ce qui se garde peu : les repas composés l'utilisent en premier (surgelé, conserve et sec restent en longue conservation)."),
+    sheetsBox,
     form,
     message,
+    order,
     list,
     copy,
+    el("p", { class: "note" }, "Ce que tu as. Un article à 0 reste dans la liste, en rouge (épuisé) ; « Épuisé » met un article à 0 d'un clic ; le crayon ouvre tous ses paramètres, et la suppression. Ajouter un article déjà présent additionne les quantités. Les articles épuisés ne sont pas copiés. Marque « Frais » ce qui se garde peu : les repas composés l'utilisent en premier (surgelé, conserve et sec restent en longue conservation)."),
   );
   void run(getStock);
 }

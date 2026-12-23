@@ -33,6 +33,7 @@ import {
   type ComposeContext,
   type Composition,
   composeMeals,
+  mealTitle,
   replacementOptions,
   replaceIngredient,
   budgetRange,
@@ -277,9 +278,7 @@ export class UserData {
 
   private proposalOf(ctx: ComposeContext, c: Composition): Proposal {
     const names = c.items.map((i) => i.name);
-    const shown = names.slice(0, 4).map((n, i) => (i === 0 ? n.charAt(0).toUpperCase() + n.slice(1) : n));
-    const title = shown.length > 1 ? `${shown.slice(0, -1).join(", ")} et ${shown[shown.length - 1]}` : shown[0]!;
-    return { kind: "generated", name: names.length > 4 ? `${title}…` : title, items: c.items, points: c.points, urgent: this.urgent(ctx.foods, names, ctx.today) };
+    return { kind: "generated", name: mealTitle(names), items: c.items, points: c.points, urgent: this.urgent(ctx.foods, names, ctx.today) };
   }
 
   /** The liked recipes that can be made now and still fit the budget (frozen points), long ago eaten first. */
@@ -310,10 +309,28 @@ export class UserData {
   /** Liked recipes first (when feasible), then meals composed from the stock and the budget. */
   proposals(slot: Slot, day: string): ProposalsResponse {
     const r = this.proposalsOf(slot, day);
-    const done = this.db.prepare("SELECT id, meal_name FROM meal_log WHERE user_id = ? AND day = ? AND slot = ? ORDER BY done_at DESC, rowid DESC LIMIT 1").get(this.userId, day, slot) as Row | undefined;
+    const done = this.eatenMeal(slot, day);
     if (!done) return r;
-    const items = this.db.prepare("SELECT name, quantity, unit, points FROM meal_log_items WHERE log_id = ? AND user_id = ? ORDER BY position").all(String(done.id), this.userId) as Row[];
-    return { ...r, eaten: { name: String(done.meal_name), items: items.map((i) => ({ name: String(i.name), quantity: Number(i.quantity), unit: i.unit as Ingredient["unit"], points: Number(i.points) })) } };
+    const items = done.items.map(({ name, quantity, unit, points }) => ({ name, quantity, unit, points }));
+    return { ...r, eaten: { name: done.name, items, liked: items.length > 0 && !!this.likedRecipe(done.items, true) } };
+  }
+
+  /** The last meal noted for this day and slot, with its exact quantities (none for an older recipe saved without points). */
+  private eatenMeal(slot: Slot, day: string): { name: string; items: ProposalItem[] } | null {
+    const done = this.db.prepare("SELECT id, meal_name FROM meal_log WHERE user_id = ? AND day = ? AND slot = ? ORDER BY done_at DESC, rowid DESC LIMIT 1").get(this.userId, day, slot) as Row | undefined;
+    if (!done) return null;
+    const items = this.db.prepare("SELECT name, category, quantity, unit, points FROM meal_log_items WHERE log_id = ? AND user_id = ? ORDER BY position").all(String(done.id), this.userId) as Row[];
+    return { name: String(done.meal_name), items: items.map((i) => ({ name: String(i.name), category: i.category as Category, quantity: Number(i.quantity), unit: i.unit as Ingredient["unit"], points: Number(i.points) })) };
+  }
+
+  /** The person liked the meal after eating it: the recipe is what was really noted, whatever the stock holds now. */
+  likeEaten(slot: Slot, day: string): StoredMeal[] {
+    tx(this.db, () => {
+      const done = this.eatenMeal(slot, day);
+      if (!done?.items.length || done.items.some((i) => !i.category)) throw new HttpError(404, "meal_not_found");
+      this.saveLiked(slot, done.name, done.items);
+    });
+    return this.listMeals();
   }
 
   private proposalsOf(slot: Slot, day: string): ProposalsResponse {
@@ -371,37 +388,45 @@ export class UserData {
 
   /** The person likes a composed meal: it becomes a recipe with its quantities and points frozen. Same meal twice: same recipe. */
   likeComposed(slot: Slot, day: string, name: string, items: { name: string; quantity: number; unit: Ingredient["unit"] }[]): StoredMeal[] {
-    tx(this.db, () => {
-      const comp = this.compositionOf(this.composeContext(slot, day), items);
-      const flags: [number, number, number] = slot === "breakfast" ? [1, 0, 0] : [0, 1, 1];
-      const same = (this.db.prepare("SELECT id FROM meals WHERE user_id = ? AND origin = 'liked'").all(this.userId) as Row[]).find((m) => {
-        const cur = this.db.prepare("SELECT name_key, quantity FROM meal_ingredients WHERE meal_id = ? AND user_id = ? ORDER BY name_key").all(String(m.id), this.userId) as Row[];
-        const mine = [...comp.items].sort((a, b) => (normName(a.name) < normName(b.name) ? -1 : 1));
-        return cur.length === mine.length && cur.every((c, k) => c.name_key === normName(mine[k]!.name) && Number(c.quantity) === mine[k]!.quantity);
-      });
-      if (same) {
-        // The same meal liked for another moment is proposed for that moment too.
-        this.db
-          .prepare("UPDATE meals SET liked = 1, breakfast = MAX(breakfast, ?), lunch = MAX(lunch, ?), dinner = MAX(dinner, ?) WHERE id = ? AND user_id = ?")
-          .run(flags[0], flags[1], flags[2], String(same.id), this.userId);
-        return;
-      }
-      let unique = name;
-      for (let n = 2; this.db.prepare("SELECT 1 FROM meals WHERE user_id = ? AND name_key = ?").get(this.userId, normName(unique)); n++) unique = `${name.slice(0, 90)} (${n})`;
-      const id = randomUUID();
-      const t = this.now();
-      this.db
-        .prepare("INSERT INTO meals (id, user_id, name, name_key, breakfast, lunch, dinner, liked, origin, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'liked', ?, ?)")
-        .run(id, this.userId, unique, normName(unique), flags[0], flags[1], flags[2], t, t);
-      comp.items.forEach((i, position) =>
-        this.db
-          .prepare("INSERT INTO meal_ingredients (user_id, meal_id, position, name, name_key, quantity, unit, points, category) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-          .run(this.userId, id, position, i.name, normName(i.name), i.quantity, i.unit, i.points, i.category),
-      );
-      const n = this.db.prepare("SELECT COUNT(*) AS n FROM meals WHERE user_id = ?").get(this.userId) as { n: number };
-      if (n.n > MAX_MEALS) throw new HttpError(409, "too_many_meals");
-    });
+    tx(this.db, () => this.saveLiked(slot, name, this.compositionOf(this.composeContext(slot, day), items).items));
     return this.listMeals();
+  }
+
+  /** The liked recipe holding exactly these foods and quantities, if any. */
+  private likedRecipe(items: { name: string; quantity: number }[], onlyLiked = false): string | undefined {
+    const mine = [...items].sort((a, b) => (normName(a.name) < normName(b.name) ? -1 : 1));
+    const found = (this.db.prepare("SELECT id FROM meals WHERE user_id = ? AND origin = 'liked' AND liked >= ?").all(this.userId, onlyLiked ? 1 : 0) as Row[]).find((m) => {
+      const cur = this.db.prepare("SELECT name_key, quantity FROM meal_ingredients WHERE meal_id = ? AND user_id = ? ORDER BY name_key").all(String(m.id), this.userId) as Row[];
+      return cur.length === mine.length && cur.every((c, k) => c.name_key === normName(mine[k]!.name) && Number(c.quantity) === mine[k]!.quantity);
+    });
+    return found ? String(found.id) : undefined;
+  }
+
+  /** To call inside a transaction. */
+  private saveLiked(slot: Slot, name: string, items: ProposalItem[]) {
+    const flags: [number, number, number] = slot === "breakfast" ? [1, 0, 0] : [0, 1, 1];
+    const same = this.likedRecipe(items);
+    if (same) {
+      // The same meal liked for another moment is proposed for that moment too.
+      this.db
+        .prepare("UPDATE meals SET liked = 1, breakfast = MAX(breakfast, ?), lunch = MAX(lunch, ?), dinner = MAX(dinner, ?) WHERE id = ? AND user_id = ?")
+        .run(flags[0], flags[1], flags[2], same, this.userId);
+      return;
+    }
+    let unique = name;
+    for (let n = 2; this.db.prepare("SELECT 1 FROM meals WHERE user_id = ? AND name_key = ?").get(this.userId, normName(unique)); n++) unique = `${name.slice(0, 90)} (${n})`;
+    const id = randomUUID();
+    const t = this.now();
+    this.db
+      .prepare("INSERT INTO meals (id, user_id, name, name_key, breakfast, lunch, dinner, liked, origin, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'liked', ?, ?)")
+      .run(id, this.userId, unique, normName(unique), flags[0], flags[1], flags[2], t, t);
+    items.forEach((i, position) =>
+      this.db
+        .prepare("INSERT INTO meal_ingredients (user_id, meal_id, position, name, name_key, quantity, unit, points, category) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(this.userId, id, position, i.name, normName(i.name), i.quantity, i.unit, i.points, i.category),
+    );
+    const n = this.db.prepare("SELECT COUNT(*) AS n FROM meals WHERE user_id = ?").get(this.userId) as { n: number };
+    if (n.n > MAX_MEALS) throw new HttpError(409, "too_many_meals");
   }
 
   // ---- Shopping ----

@@ -1,6 +1,6 @@
 import { CATEGORY_LABELS, type StoredMeal } from "@diet/shared";
 import { deleteMeal, getMeals, likeMeal } from "./api";
-import { el } from "./dom";
+import { el, rows } from "./dom";
 import { iconButton, setIconButton } from "./icons";
 import { mountSuggestPanel } from "./suggest-panel";
 import { copyButtons, errorText, qty, SLOT_FR } from "./shared-ui";
@@ -58,7 +58,7 @@ export function mountMealsPanel(root: HTMLElement) {
       { class: "meal" },
       el("div", { class: "meal-head" }, el("h4", {}, m.name), like),
       el("p", { class: "slots" }, m.slots.map((s) => SLOT_FR[s]).join(" · ")),
-      el("ul", {}, ...m.ingredients.map((i) => el("li", {}, `${qty(i)} ${i.name}`))),
+      rows(m.ingredients.map((i) => [qty(i), i.name])),
       el("p", { class: "actions" }, deleteButton(m)),
     );
   };
@@ -77,7 +77,7 @@ export function mountMealsPanel(root: HTMLElement) {
         ? [
             el("h2", {}, `Historique : anciennes recettes (${old.length})`),
             el("p", { class: "note" }, "Elles ne sont plus proposées ; elles restent ici comme mémoire."),
-            el("ul", {}, ...old.map((m) => el("li", {}, m.name, " ", deleteButton(m)))),
+            rows(old.map((m) => [m.name, deleteButton(m)])),
           ]
         : []),
     );

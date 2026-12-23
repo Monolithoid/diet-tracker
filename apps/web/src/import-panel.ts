@@ -1,6 +1,6 @@
 import { CATEGORY_LABELS, formatIssue, parseAll, toJson, toMarkdown, type ImportDoc, type ParseResult, type StockImportMode } from "@diet/shared";
 import { ApiError, importSettings, importStock, importStructures } from "./api";
-import { el } from "./dom";
+import { el, rows as plainTable } from "./dom";
 import { copy, errorText, qty, SLOT_FR } from "./shared-ui";
 
 const KIND_FR = { stock: "Stock", structures: "Structures", settings: "Réglages" } as const;
@@ -42,7 +42,7 @@ function saveBox(value: ImportDoc): HTMLElement {
   const fail = (e: unknown) => {
     setBusy(false);
     const lines = e instanceof ApiError && e.code === "invalid_document" && Array.isArray(e.detail) ? (e.detail as string[]) : [];
-    result.replaceChildren(el("p", { class: "status bad" }, lines.length ? "Le serveur a refusé ce document :" : errorText(e)), ...(lines.length ? [el("ul", { class: "issues" }, ...lines.map((l) => el("li", {}, l)))] : []));
+    result.replaceChildren(el("p", { class: "status bad" }, lines.length ? "Le serveur a refusé ce document :" : errorText(e)), ...(lines.length ? [plainTable(lines.map((l) => [l]), "issues")] : []));
   };
   const done = (summary: string, ...extra: (Node | string)[]) => {
     setBusy(true);
@@ -67,7 +67,7 @@ function saveBox(value: ImportDoc): HTMLElement {
       setBusy(true); // a second click must not add everything twice
       try {
         const r = await importStock(value.doc, mode);
-        const skipped = r.skipped.length ? [el("ul", { class: "issues" }, ...r.skipped.map((s) => el("li", {}, `« ${s.name} » ignoré : ${s.reason}`)))] : [];
+        const skipped = r.skipped.length ? [plainTable(r.skipped.map((s) => [`« ${s.name} » ignoré`, s.reason]), "issues")] : [];
         done(`${r.added} article(s) ajouté(s), ${r.updated} mis à jour${r.skipped.length ? `, ${r.skipped.length} ignoré(s)` : ""}.`, ...skipped, el("a", { href: "#stock" }, "Voir mon stock"));
       } catch (e) {
         fail(e);
@@ -95,7 +95,7 @@ function renderResult(out: HTMLElement, r: ParseResult<ImportDoc>, label = "") {
     const where = r.source ? ` (${SOURCE_FR[r.source]})` : "";
     out.append(
       el("p", { class: "status bad" }, `${label}${r.issues.length} problème(s)${where} : rien n'est importé.`),
-      el("ul", { class: "issues" }, ...r.issues.map((i) => el("li", {}, formatIssue(i)))),
+      plainTable(r.issues.map((i) => [formatIssue(i)]), "issues"),
     );
     return;
   }

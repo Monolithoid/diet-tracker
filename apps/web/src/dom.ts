@@ -11,3 +11,9 @@ export function el<K extends keyof HTMLElementTagNameMap>(
   for (const c of children) if (c != null) node.append(c);
   return node;
 }
+
+type Cell = Node | string | null | undefined;
+
+/** A table without visible lines, for what would otherwise be a bullet list: one row per entry, the cells aligned. */
+export const rows = (entries: Cell[][], cls = "") =>
+  el("table", { class: `rows ${cls}`.trim() }, el("tbody", {}, ...entries.map((cells) => el("tr", {}, ...cells.map((c) => el("td", {}, c))))));
