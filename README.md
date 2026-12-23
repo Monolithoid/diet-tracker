@@ -50,6 +50,13 @@ Layout: `packages/shared` (zod schemas, parsers, specification text), `apps/serv
 - Data lives in a SQLite file, `diet.db`, in `/data` in the container (`DIET_DATA_DIR`), which is the host folder `DATA_DIR`.
   Every table holding a person's data must reference `users(id) ON DELETE CASCADE` (a test checks it).
 
+## Install as an app
+
+The site can be installed from the browser (Chrome or Edge, on Android or a computer), without a store:
+use "Installer l'application" in the menu, or the browser's own install entry. It needs https and a
+network connection (nothing is cached for offline use). While the site is in front, installed or not,
+the screen is kept on.
+
 ## Deploy (Coolify)
 
 GitHub Actions builds the image and publishes it on GHCR (`ghcr.io/monolithoid/diet-tracker`, tags
