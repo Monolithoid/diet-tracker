@@ -92,9 +92,6 @@ td input[type=number] { width: 7rem; margin: 0; }
 .meals-row { display: flex; gap: .75rem; overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: .5rem; -webkit-overflow-scrolling: touch; }
 .meals-row .meal { flex: 0 0 min(19rem, 82vw); scroll-snap-align: start; }
 .meals-row .meal.editing { flex-basis: min(34rem, 92vw); }
-.energy { border: 1px dashed var(--line); border-radius: 8px; padding: .5rem .75rem; margin: .75rem 0; }
-.energy-head, .energy-scale { display: flex; justify-content: space-between; align-items: baseline; }
-.energy input[type=range] { width: 100%; accent-color: var(--lime, #c5e713); }
 .meal-head { display: flex; justify-content: space-between; align-items: flex-start; gap: .5rem; }
 .meal-head h4 { margin: 0; }
 .like { white-space: nowrap; flex: none; background: transparent; border: 1px solid var(--line); color: var(--mute); padding: .15rem .55rem; font-size: 1.2rem; line-height: 1.2; margin: 0; }
@@ -163,10 +160,6 @@ button.icon.big .ico { width: 1.9rem; height: 1.9rem; stroke-width: 2.6; }
 .rows .tool button { margin: 0; padding: .3rem .5rem; font-size: .85rem; }
 .rows .swap select, .rows .swap button { margin: 0 .5rem .25rem 0; }
 .ingredients tfoot th { color: var(--fg); font-weight: 700; padding-top: .5rem; }
-.kcal { font-size: .85rem; margin: .75rem 0; }
-.kcal th, .kcal td { vertical-align: top; padding: .25rem .2rem; }
-.kcal td { white-space: nowrap; }
-.kcal td small { white-space: normal; }
 .eaten { width: auto; }
 .shopping input[type=checkbox] { display: block; width: 1.3rem; height: 1.3rem; margin: 0; }
 .needs { margin-top: 1.5rem; font-size: .9rem; }
@@ -183,3 +176,33 @@ button.icon.big .ico { width: 1.9rem; height: 1.9rem; stroke-width: 2.6; }
   .stock .quantity input { width: 4.2rem; margin-right: .2rem; padding: .4rem; }
   .stock th, .stock td { padding-left: .15rem; padding-right: .15rem; }
 }
+
+/* The day's kcal on one bar, the expenditure knob lying on it */
+.kbar { margin: .75rem 0; display: flex; flex-direction: column; gap: .6rem; }
+.kbar-head { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; }
+.kbar-head div strong { font-size: 1.7rem; }
+.kbar-rest { color: var(--acc); }
+.kbar-rest.lack { color: var(--bad); }
+.kbar-graph { position: relative; height: 84px; }
+.kbar-track { position: absolute; left: 0; right: 0; top: 27px; height: 28px; border-radius: 8px; background: var(--line); overflow: hidden; }
+.kbar-track div { position: absolute; top: 0; bottom: 0; }
+.kbar-already { background: #8d8471; }
+.kbar-meal { background: var(--acc); }
+.kbar-over { background: var(--bad); }
+.kbar-deficit { background: repeating-linear-gradient(45deg, var(--warn) 0 3px, transparent 3px 8px); }
+.kbar-line { position: absolute; top: 19px; height: 44px; width: 3px; margin-left: -1px; }
+.kbar-line.average { background: var(--fg); }
+.kbar-line.target { background: var(--warn); }
+.kbar-label { position: absolute; font-size: .75rem; white-space: nowrap; }
+.kbar-label.average { top: 0; }
+.kbar-label.target { top: 66px; color: var(--warn); }
+.kbar-legend { display: flex; flex-wrap: wrap; gap: .3rem .9rem; font-size: .75rem; }
+.kbar-legend i { display: inline-block; width: .65rem; height: .65rem; border-radius: 2px; margin-right: .3rem; }
+.kbar-spent { display: flex; justify-content: space-between; align-items: center; gap: .5rem; min-height: 2.75rem; }
+.kbar-spent button { margin: 0; }
+/* The knob is wider than its track by half on each side, so its centre lands on its value. */
+.kbar-knob { position: absolute; top: 19px; left: -15px; width: calc(100% + 30px); max-width: none; height: 44px; margin: 0; padding: 0; border: 0; background: transparent; -webkit-appearance: none; appearance: none; }
+.kbar-knob::-webkit-slider-runnable-track { height: 44px; background: transparent; }
+.kbar-knob::-webkit-slider-thumb { -webkit-appearance: none; box-sizing: border-box; width: 30px; height: 30px; margin-top: 7px; border-radius: 50%; background: #13131199; border: 4px solid var(--fg); cursor: grab; }
+.kbar-knob::-moz-range-track { background: transparent; }
+.kbar-knob::-moz-range-thumb { box-sizing: border-box; width: 30px; height: 30px; border-radius: 50%; background: #13131199; border: 4px solid var(--fg); cursor: grab; }

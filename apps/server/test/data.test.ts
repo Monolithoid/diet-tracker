@@ -895,10 +895,10 @@ describe("generated meals", () => {
       const t = await setup();
       expect((await get(t, "lunch")).kcal).toBeUndefined(); // neither an average nor a deficit
       await config(t, { deficit: 300 });
-      expect((await get(t, "lunch")).kcal).toEqual({ deficit: 300, deficitPerMeal: 100, total: 1200 }); // fixed budgets 30 pts = 1500 kcal
+      expect((await get(t, "lunch")).kcal).toEqual({ deficit: 300, deficitPerMeal: 100, total: 1200, eatenOthers: expect.any(Number), eatenHere: 0 }); // fixed budgets 30 pts = 1500 kcal
       await config(t, { dailyExpenditure: 2300 });
       await send(t, t.alice, "PUT", "/api/expenditure", { day: "2026-12-21", kcal: 2600 });
-      for (const slot of ["breakfast", "lunch", "dinner"]) expect((await get(t, slot)).kcal, slot).toEqual({ average: 2300, expenditure: 2600, custom: true, deficit: 300, deficitPerMeal: 100, total: 2300 });
+      for (const slot of ["breakfast", "lunch", "dinner"]) expect((await get(t, slot)).kcal, slot).toEqual({ average: 2300, expenditure: 2600, custom: true, deficit: 300, deficitPerMeal: 100, total: 2300, eatenOthers: expect.any(Number), eatenHere: 0 });
       expect((await get(t, "lunch", t.bob)).kcal).toBeUndefined(); // another person
     });
 
@@ -983,6 +983,22 @@ describe("generated meals", () => {
     expect(meals[0]!.ingredients.map((i: Json) => i.quantity).sort()).toEqual(p.items.map((i: Json) => i.quantity).sort());
     expect((await get(t)).eaten.liked).toBe(true);
     expect((((await likeEaten()).json() as Json).meals as Json[])).toHaveLength(1); // twice: one recipe
+  });
+
+  it("gives what the day already holds, this meal apart", async () => {
+    const t = await people();
+    await load(t);
+    await send(t, t.alice, "POST", "/api/settings/import", { doc: { format: "diet-tracker/settings@1", deficit: 300 } });
+    const kcal = async (slot: string) => (await get(t, slot)).kcal;
+    expect(await kcal("breakfast")).toMatchObject({ eatenOthers: 0, eatenHere: 0 });
+    const budget = async (slot: string) => (await get(t, slot)).budget.target as number; // after the deficit's share
+    const budgets = { breakfast: await budget("breakfast"), lunch: await budget("lunch") };
+    expect((await kcal("dinner")).eatenOthers).toBe(budgets.breakfast + budgets.lunch); // not noted yet: their budgets
+    const p = (await get(t)).proposals[0];
+    await send(t, t.alice, "POST", "/api/proposals/done", { slot: "lunch", day: "2026-12-21", name: p.name, items: asItems(p) });
+    expect((await kcal("lunch")).eatenHere).toBeCloseTo(total(p), 1);
+    expect((await kcal("breakfast")).eatenOthers).toBeCloseTo(total(p), 1); // a later meal counts once noted
+    expect((await kcal("dinner")).eatenOthers).toBeCloseTo(budgets.breakfast + total(p), 1);
   });
 
   it("the foods eaten lately come after the others in the next proposals", async () => {

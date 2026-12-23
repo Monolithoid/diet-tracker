@@ -206,7 +206,7 @@ function showApp(me: Me) {
   const REFRESH_AFTER_MS = 15_000;
   const REFRESHED: Tab[] = ["meals", "stock", "shopping"];
   let hiddenAt = 0;
-  const typing = () => [...main.querySelectorAll<HTMLInputElement>("input, textarea")].some((f) => (f.type === "checkbox" ? f.checked !== f.defaultChecked : f.value !== f.defaultValue));
+  const typing = () => [...main.querySelectorAll<HTMLInputElement>("input:not([type=range]), textarea")].some((f) => (f.type === "checkbox" ? f.checked !== f.defaultChecked : f.value !== f.defaultValue));
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       hiddenAt = Date.now();

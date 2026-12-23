@@ -207,14 +207,17 @@ export class UserData {
     return Object.fromEntries(rows.map((r) => [String(r.k), String(r.d)]));
   }
 
-  /** Points eaten at breakfast and lunch on `day`: the exact meals noted, or the slot's budget while it is not noted (or has no points). */
+  /** Points noted for one meal of `day` (0: not noted, or an older recipe without points). */
+  private notedPoints(day: string, slot: Slot): number {
+    const r = this.db
+      .prepare("SELECT COALESCE(SUM(i.points), 0) AS p FROM meal_log_items i JOIN meal_log l ON l.id = i.log_id WHERE i.user_id = ? AND l.user_id = ? AND l.day = ? AND l.slot = ?")
+      .get(this.userId, this.userId, day, slot) as Row;
+    return Number(r.p);
+  }
+
+  /** Points eaten at breakfast and lunch on `day`: the exact meals noted, or the slot's budget while it is not noted. */
   private earlierPoints(day: string, budgets: Settings["budgets"]): number {
-    return (["breakfast", "lunch"] as const).reduce((sum, slot) => {
-      const logs = this.db.prepare("SELECT id FROM meal_log WHERE user_id = ? AND day = ? AND slot = ?").all(this.userId, day, slot) as Row[];
-      let eaten = 0;
-      for (const l of logs) eaten += Number((this.db.prepare("SELECT COALESCE(SUM(points), 0) AS p FROM meal_log_items WHERE log_id = ? AND user_id = ?").get(String(l.id), this.userId) as Row).p);
-      return sum + (eaten > 0 ? eaten : budgets[slot]);
-    }, 0);
+    return (["breakfast", "lunch"] as const).reduce((sum, slot) => sum + (this.notedPoints(day, slot) || budgets[slot]), 0);
   }
 
   /** The expenditure of `day`: the one the person gave for it, else the average of the settings; null when no average is set. */
@@ -236,7 +239,7 @@ export class UserData {
   }
 
   /** The kcal behind the day's budgets, for every meal; null when there is neither an average expenditure nor a deficit. */
-  private dayKcal(day: string): DayKcal | null {
+  private dayKcal(slot: Slot, day: string): DayKcal | null {
     const { settings } = this.getSettings();
     const deficit = settings.deficit ?? 0;
     const e = this.expenditureOf(day);
@@ -246,6 +249,8 @@ export class UserData {
       deficit,
       deficitPerMeal: Math.round((deficit / SLOTS.length) * 10) / 10,
       total: dayTotalKcal(settings, e?.kcal),
+      eatenOthers: round2(SLOTS.filter((s) => s !== slot).reduce((sum, s) => sum + (this.notedPoints(day, s) || (SLOTS.indexOf(s) < SLOTS.indexOf(slot) ? mealBudgets(settings)[s] : 0)), 0)),
+      eatenHere: round2(this.notedPoints(day, slot)),
     };
   }
 
@@ -339,7 +344,7 @@ export class UserData {
     const share = deficitShare(this.getSettings().settings);
     const budget = { target: ctx.budget, min: round2(min), max: round2(max), ...(share > 0 ? { deficitShare: round2(share) } : {}) };
     const { energy } = this.slotBudget(slot, day);
-    const kcal = this.dayKcal(day);
+    const kcal = this.dayKcal(slot, day);
     const base = { slot, day, budget, ...(kcal ? { kcal } : {}), ...(energy ? { energy } : {}) };
     const liked = this.likedProposals(ctx);
     if (!ctx.foods.length) return { ...base, proposals: liked, empty: { reason: "no_sheets" } };

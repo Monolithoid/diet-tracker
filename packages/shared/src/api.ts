@@ -200,6 +200,10 @@ export interface DayKcal {
   deficitPerMeal: number;
   /** What the whole day may weigh: expenditure − deficit, or the sum of the fixed budgets − deficit when there is no expenditure. */
   total: number;
+  /** Points of today's other meals: what was noted, or for an earlier one not noted yet its budget. */
+  eatenOthers: number;
+  /** Points already noted for the meal asked about (0: not eaten). */
+  eatenHere: number;
 }
 export interface ProposalsResponse {
   slot: Slot;
