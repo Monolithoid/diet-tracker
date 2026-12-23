@@ -174,3 +174,12 @@ button.icon.big .ico { width: 1.9rem; height: 1.9rem; stroke-width: 2.6; }
 .stock .quantity input { width: 6rem; }
 .stock .group th { color: var(--acc); font-weight: 700; padding-top: .9rem; }
 .sort { align-items: center; }
+@media (max-width: 440px) {
+  .suggest { padding: .75rem; }
+  .suggest .meal { padding: .5rem; }
+  .ingredients { font-size: .9rem; }
+  .ingredients th, .ingredients td { padding-left: .15rem; padding-right: .15rem; }
+  .ingredients .tool button { padding: .3rem .4rem; }
+  .stock .quantity input { width: 4.2rem; margin-right: .2rem; padding: .4rem; }
+  .stock th, .stock td { padding-left: .15rem; padding-right: .15rem; }
+}
