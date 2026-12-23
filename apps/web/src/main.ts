@@ -7,7 +7,6 @@ import { icon, type IconName } from "./icons";
 import { mountImportPanel } from "./import-panel";
 import { mountMealsPanel } from "./meals-panel";
 import { mountSettingsPanel } from "./settings-panel";
-import { mountSheetsPanel } from "./sheets-panel";
 import { mountShoppingPanel } from "./shopping-panel";
 import { mountStockPanel } from "./stock-panel";
 
@@ -54,13 +53,12 @@ function showLogin() {
   );
 }
 
-type Tab = "meals" | "stock" | "sheets" | "shopping" | "import" | "settings" | "admin";
+type Tab = "meals" | "stock" | "shopping" | "import" | "settings" | "admin";
 
 function showApp(me: Me) {
   const ICONS: Record<Tab, IconName> = {
     meals: "meal",
     stock: "stock",
-    sheets: "format",
     shopping: "cart",
     import: "import",
     settings: "gear",
@@ -69,7 +67,6 @@ function showApp(me: Me) {
   const tabs: [Tab, string][] = [
     ["meals", "Repas"],
     ["stock", "Stock"],
-    ["sheets", "Fiches"],
     ["shopping", "Courses"],
     ["import", "Importer"],
     ["settings", "Réglages"],
@@ -77,8 +74,13 @@ function showApp(me: Me) {
       ? ([["admin", "Administration"]] as [Tab, string][])
       : []),
   ];
-  let tab: Tab =
-    tabs.find(([id]) => id === location.hash.slice(1))?.[0] ?? "meals";
+  // "#stock" is a tab; "#stock/<id>" is the page of one article. "#sheets" (the former tab) leads to the stock.
+  const route = (): { tab: Tab | undefined; sub: string | undefined } => {
+    const [name, sub] = location.hash.slice(1).split("/");
+    return { tab: tabs.find(([id]) => id === (name === "sheets" ? "stock" : name))?.[0], sub: name === "stock" ? sub || undefined : undefined };
+  };
+  let tab: Tab = route().tab ?? "meals";
+  let sub = route().sub;
   let open = false;
 
   const burger = el(
@@ -172,13 +174,13 @@ function showApp(me: Me) {
         Object.assign(me, m);
         fillWho();
       });
-    else if (tab === "stock") mountStockPanel(main);
-    else if (tab === "sheets") mountSheetsPanel(main);
+    else if (tab === "stock") mountStockPanel(main, sub);
     else if (tab === "shopping") mountShoppingPanel(main);
     else mountMealsPanel(main);
   };
   const go = (next: Tab) => {
     tab = next;
+    sub = undefined;
     history.replaceState(null, "", `#${next}`);
     setMenu(false);
     render();
@@ -191,22 +193,26 @@ function showApp(me: Me) {
     (ev) => ev.key === "Escape" && open && setMenu(false),
   );
   window.addEventListener("hashchange", () => {
-    const next = tabs.find(([id]) => id === location.hash.slice(1))?.[0];
-    if (next && next !== tab) go(next);
+    const next = route();
+    if (!next.tab || (next.tab === tab && next.sub === sub)) return;
+    ({ tab, sub } = { tab: next.tab, sub: next.sub });
+    setMenu(false);
+    render();
+    window.scrollTo(0, 0);
   });
 
   // Another device may have changed the data while this page was in the background: show it again on return.
   // Only the tabs that show data, and never over something being typed.
   const REFRESH_AFTER_MS = 15_000;
-  const REFRESHED: Tab[] = ["meals", "stock", "sheets", "shopping"];
+  const REFRESHED: Tab[] = ["meals", "stock", "shopping"];
   let hiddenAt = 0;
-  const typing = () => [...main.querySelectorAll<HTMLInputElement>("input")].some((f) => (f.type === "checkbox" ? f.checked !== f.defaultChecked : f.value !== f.defaultValue));
+  const typing = () => [...main.querySelectorAll<HTMLInputElement>("input, textarea")].some((f) => (f.type === "checkbox" ? f.checked !== f.defaultChecked : f.value !== f.defaultValue));
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       hiddenAt = Date.now();
       return;
     }
-    if (hiddenAt && Date.now() - hiddenAt >= REFRESH_AFTER_MS && REFRESHED.includes(tab) && !typing()) render();
+    if (hiddenAt && Date.now() - hiddenAt >= REFRESH_AFTER_MS && REFRESHED.includes(tab) && sub === undefined && !typing()) render();
     hiddenAt = 0;
   });
 

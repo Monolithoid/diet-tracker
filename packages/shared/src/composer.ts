@@ -75,6 +75,13 @@ const REDUCE_ORDER: Category[] = ["fats", "supplements", "drinks", "fruits", "st
 const RAISE_ORDER: Category[] = [...REDUCE_ORDER].reverse();
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** The name of a composed meal, from its ingredients: the four first ones. */
+export function mealTitle(names: string[]): string {
+  const shown = names.slice(0, 4).map((n, i) => (i === 0 ? n.charAt(0).toUpperCase() + n.slice(1) : n));
+  const title = shown.length > 1 ? `${shown.slice(0, -1).join(", ")} et ${shown[shown.length - 1]}` : (shown[0] ?? "");
+  return names.length > 4 ? `${title}…` : title;
+}
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 interface Usable {

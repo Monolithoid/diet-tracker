@@ -1,6 +1,6 @@
 import { CATEGORY_LABELS, MAX_RANGE_MEALS, pointFromIndex, pointIndex, slotForHour, type MealPoint, type PlanRange, type ShoppingCategory, type ShoppingResponse, type Slot } from "@diet/shared";
 import { buyChecked, checkShopping, getShopping, putRange } from "./api";
-import { el } from "./dom";
+import { el, rows } from "./dom";
 import { errorText, nowDay, qty, SLOT_FR } from "./shared-ui";
 
 const at = (day: string) => new Date(`${day}T12:00:00`);
@@ -104,50 +104,35 @@ export function mountShoppingPanel(root: HTMLElement) {
     rangeBox.replaceChildren(
       el("div", { class: "range-head" }, el("span", {}, "Repas à prévoir"), count),
       el("div", { class: "range-line" }, from, el("div", { class: "dual" }, el("div", { class: "rail" }), fill, lo, hi), to),
-      el("p", { class: "note" }, `Le premier repas est dans 7 jours au plus, et la période ne dépasse pas ${MAX_RANGE_MEALS} repas.`),
     );
   };
 
   // ---- Shopping list ----
 
-  const categoryBlock = (c: ShoppingCategory, buy: HTMLButtonElement) => {
-    const line = (p: ShoppingCategory["proposed"][number]) => {
-      const box = el("input", { type: "checkbox", checked: p.checked, ariaLabel: `${qty(p)} ${p.name}` });
-      box.onchange = async () => {
-        const sent = checkShopping(p.name, p.unit, box.checked);
-        pending.add(sent);
-        box.disabled = true; // one request at a time per box
-        try {
-          await sent;
-          p.checked = box.checked;
-          buy.disabled = buying || !anyChecked();
-        } catch (e) {
-          box.checked = !box.checked;
-          fail(e);
-        } finally {
-          pending.delete(sent);
-          box.disabled = false;
-        }
-      };
-      return el("li", {}, el("label", {}, box, el("span", {}, `${qty(p)} ${p.name} `, el("small", { class: "note" }, pts(p.points)))));
-    };
-    const items = c.proposed.filter((p) => !p.diversity).map(line);
-    const variety = c.proposed.filter((p) => p.diversity).map(line);
+  const labelOf = (c: ShoppingCategory) => {
     const label = CATEGORY_LABELS[c.category];
-    return el(
-      "section",
-      { class: "shop-category" },
-      el("h3", {}, label.charAt(0).toUpperCase() + label.slice(1)),
-      el("p", { class: "note" }, `Besoin ${pts(c.need)} · au stock ${pts(c.stock)} · à acheter ${pts(c.toBuy)}`),
-      c.unknown
-        ? el("p", { class: "status bad" }, `Aucun aliment connu en ${label} : ajoute-en au stock avec sa fiche.`)
-        : items.length
-          ? el("ul", { class: "shopping" }, ...items)
-          : el("p", { class: "note" }, "Rien à acheter : ton stock couvre."),
-      variety.length ? el("p", { class: "note" }, "Pour varier (facultatif, ça se garde) :") : null,
-      variety.length ? el("ul", { class: "shopping" }, ...variety) : null,
-      c.surplus > 0 ? el("p", { class: "note" }, `Les lots donnent ${pts(c.surplus)} de plus : le surplus reste au stock.`) : null,
-    );
+    return label.charAt(0).toUpperCase() + label.slice(1);
+  };
+
+  const line = (c: ShoppingCategory, p: ShoppingCategory["proposed"][number], buy: HTMLButtonElement) => {
+    const box = el("input", { type: "checkbox", checked: p.checked, ariaLabel: `${qty(p)} ${p.name}` });
+    box.onchange = async () => {
+      const sent = checkShopping(p.name, p.unit, box.checked);
+      pending.add(sent);
+      box.disabled = true; // one request at a time per box
+      try {
+        await sent;
+        p.checked = box.checked;
+        buy.disabled = buying || !anyChecked();
+      } catch (e) {
+        box.checked = !box.checked;
+        fail(e);
+      } finally {
+        pending.delete(sent);
+        box.disabled = false;
+      }
+    };
+    return [box, qty(p), el("span", {}, p.name, p.diversity ? el("small", { class: "note" }, "pour varier (facultatif)") : null), el("small", { class: "note" }, labelOf(c)), el("small", { class: "note" }, pts(p.points))];
   };
 
   const anyChecked = () => !!data?.categories.some((c) => c.proposed.some((p) => p.checked));
@@ -164,25 +149,41 @@ export function mountShoppingPanel(root: HTMLElement) {
       await Promise.allSettled([...pending]); // a tick just made must be saved before buying
       try {
         const r = await buyChecked(nowPoint());
-        say(`${r.bought} aliment(s) ajouté(s) au stock.`, "ok", r.skipped.length ? [el("ul", { class: "issues" }, ...r.skipped.map((s) => el("li", {}, `« ${s.name} » non ajouté : ${s.reason}`)))] : []);
+        say(`${r.bought} aliment(s) ajouté(s) au stock.`, "ok", r.skipped.length ? [rows(r.skipped.map((s) => [`« ${s.name} » non ajouté`, s.reason]), "issues")] : []);
       } catch (e) {
         fail(e);
       }
       buying = false;
       await load();
     };
-    const buyable = categories.some((c) => c.proposed.length > 0);
+    // One list for everything, category after category (the essential foods of each before the optional ones).
+    const lines = categories.flatMap((c) => [...c.proposed].sort((x, y) => Number(x.diversity ?? false) - Number(y.diversity ?? false)).map((p) => line(c, p, buy)));
+    const unknown = categories.filter((c) => c.unknown);
     listBox.replaceChildren(
-      el("p", {}, `Reste à prévoir : ${summary}.`),
-      ...(withoutSheet > 0 ? [el("p", { class: "note" }, `${withoutSheet} article(s) du stock sans fiche ne comptent pas. `, el("a", { href: "#sheets" }, "Compléter les fiches"), ".")] : []),
-      ...categories.map((c) => categoryBlock(c, buy)),
-      ...(buyable ? [el("p", { class: "actions" }, buy), el("p", { class: "note" }, "Coche ce que tu as acheté : « Ajouter les cochés au stock » ajoute la quantité affichée.")] : []),
+      lines.length ? rows(lines, "shopping") : el("p", { class: "note" }, "Rien à acheter."),
+      ...(lines.length ? [el("p", { class: "actions" }, buy)] : []),
+      // Every explanation comes after the ingredients.
+      ...unknown.map((c) => el("p", { class: "status bad" }, `Aucun aliment connu en ${labelOf(c)} : ajoute-en au stock avec sa fiche.`)),
+      ...(categories.length
+        ? [
+            el(
+              "table",
+              { class: "rows needs" },
+              el("thead", {}, el("tr", {}, ...["Catégorie", "Besoin", "Au stock", "À acheter"].map((h) => el("th", {}, h)))),
+              el("tbody", {}, ...categories.map((c) => el("tr", {}, el("td", {}, labelOf(c)), el("td", {}, pts(c.need)), el("td", {}, pts(c.stock)), el("td", {}, pts(c.toBuy), c.surplus > 0 ? el("small", { class: "note" }, `+${pts(c.surplus)} de lot, reste au stock`) : null)))),
+            ),
+          ]
+        : []),
+      el("p", { class: "note" }, `Reste à prévoir : ${summary}.`),
+      ...(withoutSheet > 0 ? [el("p", { class: "note" }, `${withoutSheet} article(s) du stock sans fiche ne comptent pas. `, el("a", { href: "#stock" }, "Compléter les fiches"), ".")] : []),
+      ...(lines.length ? [el("p", { class: "note" }, "Coche ce que tu as acheté : « Ajouter les cochés au stock » ajoute la quantité affichée.")] : []),
+      el("p", { class: "note" }, `Le premier repas est dans 7 jours au plus, et la période ne dépasse pas ${MAX_RANGE_MEALS} repas.`),
+      el("p", { class: "note" }, "La liste vient de tes budgets en points et de ta structure de repas (", el("a", { href: "#settings" }, "Réglages"), "), moins ce que ton stock couvre. Les repas passés ou déjà faits ne comptent pas."),
     );
   };
 
   root.append(
     el("h1", {}, "Courses"),
-    el("p", { class: "note" }, "Choisis le premier et le dernier repas à prévoir (une semaine glissante au plus). La liste vient de tes budgets en points et de ta structure de repas (", el("a", { href: "#settings" }, "Réglages"), "), moins ce que ton stock couvre. Les repas passés ou déjà faits ne comptent pas."),
     message,
     rangeBox,
     listBox,

@@ -1,11 +1,13 @@
-import { CATEGORY_LABELS, KCAL_PER_POINT, SLOTS, dinnerBudget, slotForHour, type EatenMeal, type Missing, type Proposal, type ProposalsResponse, type Slot } from "@diet/shared";
-import { doneComposed, getProposals, likeComposed, markDone, replaceIngredient, replacementOptions, setExpenditure } from "./api";
-import { el } from "./dom";
+import { CATEGORY_LABELS, KCAL_PER_POINT, SLOTS, dinnerBudget, mealTitle, slotForHour, type EatenMeal, type Missing, type Proposal, type ProposalsResponse, type Slot } from "@diet/shared";
+import { doneComposed, getProposals, likeComposed, likeEaten, markDone, replaceIngredient, replacementOptions, setExpenditure } from "./api";
+import { el, rows } from "./dom";
 import { iconButton } from "./icons";
 import { errorText, lackText, nowDay, qty, SLOT_FR } from "./shared-ui";
 
 const WHEN: Record<Slot, string> = { breakfast: "ce matin", lunch: "ce midi", dinner: "ce soir" };
 const pts = (n: number) => `${Math.round(n * 10) / 10} pt${n >= 2 ? "s" : ""}`;
+const kcalOf = (points: number) => `${Math.round(points * KCAL_PER_POINT)} kcal`;
+const sumPoints = (items: { points: number }[]) => Math.round(items.reduce((n, i) => n + i.points, 0) * 100) / 100;
 
 /**
  * "Proposition du moment": a meal composed from the stock and the budget of points, best first; the recipes the person
@@ -49,11 +51,11 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
 
   const afterDone = (p: Proposal, missing: Missing[]) => {
     const name = p.name;
-    eaten = { name, items: p.items.map(({ name: n, quantity, unit, points }) => ({ name: n, quantity, unit, points })) };
+    eaten = { name, items: p.items.map(({ name: n, quantity, unit, points }) => ({ name: n, quantity, unit, points })), liked: p.kind === "liked" };
     message.replaceChildren(
       el("p", { class: "status ok" }, `« ${name} » est noté fait, le stock est mis à jour.`),
       ...(missing.length
-        ? [el("p", { class: "note" }, "Le stock ne couvrait pas tout (rien n'est bloqué, pense à le corriger) :"), el("ul", { class: "lack-list" }, ...missing.map((m) => el("li", { class: "lack" }, `${qty(m)} ${m.name} (${lackText(m)})`)))]
+        ? [el("p", { class: "note" }, "Le stock ne couvrait pas tout (rien n'est bloqué, pense à le corriger) :"), rows(missing.map((m) => [qty(m), m.name, lackText(m)]), "lack")]
         : []),
     );
     onChange();
@@ -70,9 +72,9 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
 
   const emptyNote = (d: ProposalsResponse): HTMLElement => {
     const why = d.empty;
-    if (why?.reason === "no_sheets") return el("p", { class: "note" }, "Aucun aliment de ton stock n'a de fiche (catégorie et calories). ", el("a", { href: "#sheets" }, "Compléter les fiches"), ".");
+    if (why?.reason === "no_sheets") return el("p", { class: "note" }, "Aucun aliment de ton stock n'a de fiche (catégorie et calories). ", el("a", { href: "#stock" }, "Compléter les fiches"), ".");
     if (why?.reason === "no_food")
-      return el("p", { class: "note" }, `Il manque des aliments connus en ${(why.categories ?? []).map((c) => CATEGORY_LABELS[c]).join(", ")} : ajoute-en au stock avec leur fiche. `, el("a", { href: "#sheets" }, "Fiches"));
+      return el("p", { class: "note" }, `Il manque des aliments connus en ${(why.categories ?? []).map((c) => CATEGORY_LABELS[c]).join(", ")} : ajoute-en au stock avec leur fiche. `, el("a", { href: "#stock" }, "Fiches"));
     return el("p", { class: "note" }, `Aucune combinaison équilibrée avec ton stock actuel (entre ${d.budget.min} et ${d.budget.max} points). Ajoute des aliments, ou ajuste ton budget dans `, el("a", { href: "#settings" }, "Réglages"), ".");
   };
 
@@ -80,14 +82,17 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
   const kcalBox = (d: ProposalsResponse): HTMLElement | null => {
     const k = d.kcal;
     if (!k) return null;
-    const row = (label: string, value: string) => [el("dt", {}, label), el("dd", {}, value)];
+    const columns: [string, string, string?][] = [
+      ...(k.average === undefined ? [] : [["Dépense moyenne", `${k.average} kcal`, k.custom ? `${k.expenditure} aujourd'hui` : undefined] as [string, string, string?]]),
+      ["Déficit", `−${k.deficit} kcal`, `−${k.deficitPerMeal} par repas`],
+      ["Journée", `${k.total} kcal`, pts(k.total / KCAL_PER_POINT)],
+      ["Ce repas", kcalOf(d.budget.target), pts(d.budget.target)],
+    ];
     return el(
-      "dl",
-      { class: "kcal" },
-      ...(k.average === undefined ? [] : row("Dépense moyenne", `${k.average} kcal${k.custom ? ` (${k.expenditure} aujourd'hui)` : ""}`)),
-      ...row("Déficit", `−${k.deficit} kcal, soit −${k.deficitPerMeal} kcal par repas`),
-      ...row("Journée", `${k.total} kcal (${Math.round((k.total / KCAL_PER_POINT) * 10) / 10} pts)`),
-      ...row("Ce repas", `${Math.round(d.budget.target * KCAL_PER_POINT)} kcal (${pts(d.budget.target)})`),
+      "table",
+      { class: "rows kcal" },
+      el("thead", {}, el("tr", {}, ...columns.map(([label]) => el("th", {}, label)))),
+      el("tbody", {}, el("tr", {}, ...columns.map(([, value, more]) => el("td", {}, value, more ? el("small", { class: "note" }, more) : null)))),
     );
   };
 
@@ -130,52 +135,110 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
     );
   };
 
-  /** One ingredient: its quantity and points, and a way to swap it for another food of the same category. */
-  const ingredientRow = (p: Proposal, i: Proposal["items"][number]) => {
-    const row = el("li", {}, `${qty(i)} ${i.name} `, el("small", { class: "note" }, `${CATEGORY_LABELS[i.category]} · ${pts(i.points)}`));
-    if (p.kind === "liked") return row; // a liked recipe keeps its quantities
-    const swap = iconButton("die", `Remplacer ${i.name}`, { cls: "ghost" });
-    const options = el("span", { class: "swap" });
-    swap.onclick = async () => {
-      // What the click was about: the answer is only used if the list is still the same one (slot, "done", other proposal).
-      const [at, forSlot] = [seq, slot];
-      swap.disabled = true;
-      try {
-        const { options: names } = await replacementOptions(forSlot, nowDay(), p, i.name);
-        if (at !== seq || !proposals.includes(p)) return;
-        if (!names.length) {
-          options.replaceChildren(el("small", { class: "note" }, "Aucun autre aliment ne convient."));
-          return;
-        }
-        const select = el("select", { ariaLabel: `Remplacer ${i.name} par` }, ...names.map((n) => el("option", { value: n }, n)));
-        const go = el("button", { type: "button" }, "Remplacer");
-        const cancel = el("button", { type: "button", class: "ghost" }, "Annuler");
-        cancel.onclick = () => options.replaceChildren();
-        go.onclick = async () => {
-          go.disabled = true;
-          try {
-            const r = await replaceIngredient(forSlot, nowDay(), p, i.name, select.value);
-            const where = proposals.indexOf(p);
-            if (at !== seq || where < 0) return;
-            if (r.proposal) {
-              before.set(r.proposal, p);
-              proposals[where] = r.proposal;
-              render();
-            } else options.replaceChildren(el("small", { class: "note" }, "Ce remplacement ne tient pas dans le budget."));
-          } catch (e) {
-            go.disabled = false;
-            message.replaceChildren(el("p", { class: "status bad" }, errorText(e)));
+  /** Takes one ingredient out of the meal: the others keep their quantities, the total follows. */
+  const remove = (p: Proposal, name: string) => {
+    const items = p.items.filter((i) => i.name !== name);
+    // A liked recipe without one of its foods is another meal: it is noted as a composed one.
+    const next: Proposal = { kind: "generated", name: mealTitle(items.map((i) => i.name)), items, points: sumPoints(items), urgent: p.urgent.filter((n) => n !== name) };
+    before.set(next, p);
+    proposals[index] = next;
+    message.replaceChildren();
+    render();
+  };
+
+  /** One ingredient: quantity, food, kcal, then the die (another food of the same category) and the bin, each in its column. */
+  const ingredientRows = (p: Proposal, i: Proposal["items"][number]) => {
+    const options = el("td", { colSpan: 5, class: "swap" });
+    const under = el("tr", { hidden: true }, options);
+    const show = (...nodes: Node[]) => {
+      options.replaceChildren(...nodes);
+      under.hidden = !nodes.length;
+    };
+    let swap: HTMLButtonElement | null = null;
+    if (p.kind !== "liked") {
+      // A liked recipe keeps its quantities: no die.
+      const die = (swap = iconButton("die", `Remplacer ${i.name}`, { cls: "ghost" }));
+      die.onclick = async () => {
+        // What the click was about: the answer is only used if the list is still the same one (slot, "done", other proposal).
+        const [at, forSlot] = [seq, slot];
+        die.disabled = true;
+        try {
+          const { options: names } = await replacementOptions(forSlot, nowDay(), p, i.name);
+          if (at !== seq || !proposals.includes(p)) return;
+          if (!names.length) {
+            show(el("small", { class: "note" }, "Aucun autre aliment ne convient."));
+            return;
           }
-        };
-        options.replaceChildren(select, go, cancel);
+          const select = el("select", { ariaLabel: `Remplacer ${i.name} par` }, ...names.map((n) => el("option", { value: n }, n)));
+          const go = el("button", { type: "button" }, "Remplacer");
+          const cancel = el("button", { type: "button", class: "ghost" }, "Annuler");
+          cancel.onclick = () => show();
+          go.onclick = async () => {
+            go.disabled = true;
+            try {
+              const r = await replaceIngredient(forSlot, nowDay(), p, i.name, select.value);
+              const where = proposals.indexOf(p);
+              if (at !== seq || where < 0) return;
+              if (r.proposal) {
+                before.set(r.proposal, p);
+                proposals[where] = r.proposal;
+                render();
+              } else show(el("small", { class: "note" }, "Ce remplacement ne tient pas dans le budget."));
+            } catch (e) {
+              go.disabled = false;
+              message.replaceChildren(el("p", { class: "status bad" }, errorText(e)));
+            }
+          };
+          show(select, go, cancel);
+        } catch (e) {
+          message.replaceChildren(el("p", { class: "status bad" }, errorText(e)));
+        } finally {
+          die.disabled = false;
+        }
+      };
+    }
+    const bin = iconButton("trash", `Supprimer ${i.name} du repas`, { cls: "ghost bad" });
+    bin.disabled = p.items.length < 2; // a meal has at least one food
+    bin.onclick = () => remove(p, i.name);
+    const row = el(
+      "tr",
+      {},
+      el("td", { class: "num" }, qty(i)),
+      el("td", {}, i.name, el("small", { class: "note" }, CATEGORY_LABELS[i.category])),
+      el("td", { class: "num" }, kcalOf(i.points)),
+      el("td", { class: "tool" }, swap),
+      el("td", { class: "tool" }, bin),
+    );
+    return [row, under];
+  };
+
+  /** The ingredients of a proposal and, under them, what they add up to. */
+  const mealTable = (p: Proposal) =>
+    el(
+      "table",
+      { class: "rows ingredients" },
+      el("tbody", {}, ...p.items.flatMap((i) => ingredientRows(p, i))),
+      el("tfoot", {}, el("tr", {}, el("th", {}, "Total"), el("th", {}, pts(p.points)), el("th", { class: "num" }, kcalOf(p.points)), el("th", {}), el("th", {}))),
+    );
+
+  /** "J'aime" once the meal has been eaten. */
+  const likeAfter = (meal: EatenMeal) => {
+    if (meal.liked) return el("span", { class: "note" }, "♥ recette aimée");
+    const b = el("button", { type: "button", class: "like" }, "♡ J'aime");
+    b.title = "Garder ce repas comme recette, avec ses quantités et ses points";
+    b.onclick = async () => {
+      b.disabled = true;
+      try {
+        await likeEaten(slot, nowDay());
+        meal.liked = true;
+        onChange();
+        render();
       } catch (e) {
+        b.disabled = false;
         message.replaceChildren(el("p", { class: "status bad" }, errorText(e)));
-      } finally {
-        swap.disabled = false;
       }
     };
-    row.append(swap, options);
-    return row;
+    return b;
   };
 
   function render() {
@@ -199,9 +262,9 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
       card.replaceChildren(head, picker, el(
           "section",
           { class: "meal" },
-          el("h3", {}, "Bon appétit !"),
+          el("div", { class: "meal-head" }, el("h3", {}, "Bon appétit !"), eaten.items.length ? likeAfter(eaten) : null),
           el("p", { class: "status ok" }, `« ${eaten.name} » est validé pour ${WHEN[slot]}.`),
-          eaten.items.length ? el("ul", {}, ...eaten.items.map((i) => el("li", {}, `${qty(i)} ${i.name} `, el("small", { class: "note" }, pts(i.points))))) : null,
+          eaten.items.length ? rows([...eaten.items.map((i) => [qty(i), i.name, kcalOf(i.points)]), ["", el("strong", {}, "Total"), el("strong", {}, kcalOf(sumPoints(eaten.items)))]], "eaten") : null,
         ), el("p", { class: "actions" }, again));
       return;
     }
@@ -230,7 +293,7 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
     const original = before.get(p);
     const undo = original
       ? (() => {
-          const b = el("button", { type: "button", class: "ghost" }, "Annuler le remplacement");
+          const b = el("button", { type: "button", class: "ghost" }, "Annuler la modification");
           b.onclick = () => {
             proposals[index] = original;
             before.delete(p);
@@ -270,7 +333,7 @@ export function mountSuggestPanel(root: HTMLElement, onChange: () => void) {
         { class: "meal" },
         el("div", { class: "meal-head" }, el("h3", {}, p.name), like),
         el("p", { class: "note" }, `${p.kind === "liked" ? "Recette aimée · " : ""}${pts(p.points)} (budget ${data!.budget.target}${data!.budget.deficitShare ? `, dont −${data!.budget.deficitShare} pt de déficit` : ""}, entre ${data!.budget.min} et ${data!.budget.max})`),
-        el("ul", {}, ...p.items.map((i) => ingredientRow(p, i))),
+        mealTable(p),
         p.urgent.length ? el("p", { class: "note" }, `À utiliser d'abord : ${p.urgent.join(", ")}.`) : null,
       ),
       el("p", { class: "actions" }, done, other, undo),

@@ -80,6 +80,12 @@ export function registerDataRoutes(app: FastifyInstance, db: DB, now: () => numb
     return { meals: data(req).likeComposed(b.slot, b.day, b.name, b.items) };
   });
 
+  /** "J'aime" after eating: the meal noted for that day and slot becomes a recipe. */
+  app.post("/api/proposals/like-eaten", async (req) => {
+    const b = parse(doneBodySchema, req.body);
+    return { meals: data(req).likeEaten(b.slot, b.day) };
+  });
+
   app.post<{ Params: { id: string } }>("/api/meals/:id/done", async (req) => {
     const body = parse(doneBodySchema, req.body);
     return data(req).markDone(req.params.id, body.slot, body.day);

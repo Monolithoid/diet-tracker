@@ -61,7 +61,7 @@ describe("who can reach the data", () => {
   it("every data route needs a session", async () => {
     const { app } = await makeApp();
     const routes: [string, string][] = [
-      ["GET", "/api/meals"], ["DELETE", "/api/meals/x"],
+      ["GET", "/api/meals"], ["DELETE", "/api/meals/x"], ["POST", "/api/proposals/like-eaten"],
       ["GET", "/api/stock"], ["POST", "/api/stock/import"], ["POST", "/api/stock"], ["PATCH", "/api/stock/x"], ["DELETE", "/api/stock/x"],
     ];
     for (const [method, url] of routes) expect((await app.inject({ method, url } as never)).statusCode, `${method} ${url}`).toBe(401);
@@ -965,6 +965,24 @@ describe("generated meals", () => {
     await send(t, t.alice, "PATCH", `/api/stock/${(((await send(t, t.alice, "GET", "/api/stock")).json() as Json).items as Json[]).find((s) => s.name === first.name)!.id}`, { quantity: 1 });
     const r = (await send(t, t.alice, "POST", "/api/proposals/done", { slot: "lunch", day: "2026-12-21", name: p.name, items: asItems(p) })).json() as Json;
     expect(r.missing.map((m: Json) => m.name)).toEqual([first.name]);
+  });
+
+  it("a meal can be liked after it was eaten, with what was noted, even once the stock is used up", async () => {
+    const t = await people();
+    await load(t);
+    const day = { slot: "lunch", day: "2026-12-21" };
+    const likeEaten = (cookie = t.alice) => send(t, cookie, "POST", "/api/proposals/like-eaten", day);
+    expect((await likeEaten()).statusCode).toBe(404); // nothing eaten yet
+    const p = (await get(t)).proposals[0];
+    await send(t, t.alice, "POST", "/api/proposals/done", { ...day, name: p.name, items: asItems(p) });
+    expect((await get(t)).eaten.liked).toBe(false);
+    for (const line of ((await send(t, t.alice, "GET", "/api/stock")).json() as Json).items as Json[]) await send(t, t.alice, "DELETE", `/api/stock/${line.id}`);
+    expect((await likeEaten(t.bob)).statusCode).toBe(404); // another person
+    const meals = ((await likeEaten()).json() as Json).meals as Json[];
+    expect(meals).toHaveLength(1);
+    expect(meals[0]!.ingredients.map((i: Json) => i.quantity).sort()).toEqual(p.items.map((i: Json) => i.quantity).sort());
+    expect((await get(t)).eaten.liked).toBe(true);
+    expect((((await likeEaten()).json() as Json).meals as Json[])).toHaveLength(1); // twice: one recipe
   });
 
   it("the foods eaten lately come after the others in the next proposals", async () => {

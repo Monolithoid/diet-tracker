@@ -1,21 +1,29 @@
 import { emptyCategories, emptyCategoryMessage, formatIssue, missingSheets, missingSheetsPrompt, parseStock, type AnyStockDoc, type SettingsResponse, type StoredStockItem } from "@diet/shared";
-import { ApiError, getSettings, getStock, importStock } from "./api";
-import { el } from "./dom";
+import { ApiError, getSettings, importStock } from "./api";
+import { el, rows } from "./dom";
 import { copy, errorText, UNIT_FR } from "./shared-ui";
 
-/** "Fiches manquantes": the foods of the stock the composer cannot use yet, and a text to get their sheets from one's own AI. */
-export function mountSheetsPanel(root: HTMLElement) {
+/**
+ * "Fiches manquantes", at the top of the stock page and only when needed: the foods the composer cannot use yet, a text
+ * to get their sheets from one's own AI, and the categories with no food at all. `update` follows the stock; the block
+ * is only rebuilt when what it says changes, so a pasted answer is not lost. `onSaved` gets the stock after a save.
+ */
+export function mountSheetsBlock(root: HTMLElement, onSaved: (items: StoredStockItem[]) => void) {
+  const done = el("div", { role: "status" });
   const body = el("div");
   let items: StoredStockItem[] = [];
   let settings: SettingsResponse | null = null;
+  let shown = "";
 
   const render = () => {
     const missing = missingSheets(items);
-    const warnings = settings ? emptyCategories(items, settings.structures).map(emptyCategoryMessage) : [];
+    const warnings = settings && items.length ? emptyCategories(items, settings.structures).map(emptyCategoryMessage) : [];
+    const state = JSON.stringify([missing.map((i) => [i.name, i.quantity, i.unit]), warnings]);
+    if (state === shown) return;
+    shown = state;
     const parts: (Node | null)[] = [];
-    if (warnings.length) parts.push(el("ul", { class: "issues" }, ...warnings.map((w) => el("li", {}, w))));
+    if (warnings.length) parts.push(rows(warnings.map((w) => [w]), "issues"));
     if (!missing.length) {
-      parts.push(el("p", { class: "status ok" }, items.length ? "Tous les articles de ton stock ont une fiche." : "Ton stock est vide : rien à compléter."));
       body.replaceChildren(...parts.filter((p): p is Node => p !== null));
       return;
     }
@@ -36,7 +44,7 @@ export function mountSheetsPanel(root: HTMLElement) {
       if (!input.value.trim()) return;
       const r = parseStock(input.value);
       if (!r.ok) {
-        out.append(el("p", { class: "status bad" }, `${r.issues.length} problème(s) : rien n'est enregistré.`), el("ul", { class: "issues" }, ...r.issues.map((i) => el("li", {}, formatIssue(i)))));
+        out.append(el("p", { class: "status bad" }, `${r.issues.length} problème(s) : rien n'est enregistré.`), rows(r.issues.map((i) => [formatIssue(i)]), "issues"));
         return;
       }
       const doc: AnyStockDoc = r.value;
@@ -45,14 +53,16 @@ export function mountSheetsPanel(root: HTMLElement) {
         save.disabled = true;
         try {
           const res = await importStock(doc, "sheets");
-          items = res.items;
-          const skipped = res.skipped.length ? [el("ul", { class: "issues" }, ...res.skipped.map((s) => el("li", {}, `« ${s.name} » ignoré : ${s.reason}`)))] : [];
-          await reload();
-          body.prepend(el("p", { class: "status ok" }, `${res.updated} fiche(s) enregistrée(s)${res.skipped.length ? `, ${res.skipped.length} ignorée(s)` : ""}. Les quantités du stock n'ont pas changé.`), ...skipped);
+          done.replaceChildren(
+            el("p", { class: "status ok" }, `${res.updated} fiche(s) enregistrée(s)${res.skipped.length ? `, ${res.skipped.length} ignorée(s)` : ""}. Les quantités du stock n'ont pas changé.`),
+            ...(res.skipped.length ? [rows(res.skipped.map((s) => [`« ${s.name} » ignoré`, s.reason]), "issues")] : []),
+          );
+          shown = ""; // a fresh form, even if the same foods still lack a sheet
+          onSaved(res.items);
         } catch (e) {
           save.disabled = false;
           const lines = e instanceof ApiError && e.code === "invalid_document" && Array.isArray(e.detail) ? (e.detail as string[]) : [];
-          out.append(el("p", { class: "status bad" }, lines.length ? "Le serveur a refusé ce document :" : errorText(e)), ...(lines.length ? [el("ul", { class: "issues" }, ...lines.map((l) => el("li", {}, l)))] : []));
+          out.append(el("p", { class: "status bad" }, lines.length ? "Le serveur a refusé ce document :" : errorText(e)), ...(lines.length ? [rows(lines.map((l) => [l]), "issues")] : []));
         }
       };
       out.append(el("p", { class: "status ok" }, `${doc.items.length} ligne(s) reconnue(s).`), el("p", { class: "actions" }, save), el("p", { class: "note" }, "Seules les fiches sont enregistrées : tes quantités, dates et conservation ne changent pas."));
@@ -64,27 +74,31 @@ export function mountSheetsPanel(root: HTMLElement) {
     });
 
     parts.push(
+      el("h2", {}, "Fiches manquantes"),
       el("p", {}, `${missing.length} article(s) sans fiche : le site ne les utilise ni pour composer des repas ni pour les courses.`),
       table,
-      el("h2", {}, "1. Demande les fiches à ton IA"),
+      el("h3", {}, "1. Demande les fiches à ton IA"),
       el("p", { class: "note" }, "Ce texte contient tes aliments et le format de réponse attendu. Colle-le dans ton assistant IA (celui que tu utilises déjà : il reste chez toi)."),
       el("p", { class: "actions" }, copyBtn),
-      el("h2", {}, "2. Colle sa réponse"),
+      el("h3", {}, "2. Colle sa réponse"),
       input,
       out,
     );
     body.replaceChildren(...parts.filter((p): p is Node => p !== null));
   };
 
-  const reload = async () => {
-    try {
-      [items, settings] = [(await getStock()).items, await getSettings()];
+  root.append(done, body);
+  void getSettings().then(
+    (r) => {
+      settings = r;
       render();
-    } catch (e) {
-      body.replaceChildren(el("p", { class: "status bad" }, errorText(e)));
-    }
+    },
+    () => {}, // without the settings, only the category warnings are missing
+  );
+  return {
+    update(next: StoredStockItem[]) {
+      items = next;
+      render();
+    },
   };
-
-  root.append(el("h1", {}, "Fiches manquantes"), el("p", { class: "note" }, "Chaque aliment a besoin d'une fiche (catégorie, calories, portion d'un repas), donnée une seule fois."), body);
-  void reload();
 }
