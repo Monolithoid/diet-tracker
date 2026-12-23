@@ -206,3 +206,6 @@ button.icon.big .ico { width: 1.9rem; height: 1.9rem; stroke-width: 2.6; }
 .kbar-knob::-webkit-slider-thumb { -webkit-appearance: none; box-sizing: border-box; width: 30px; height: 30px; margin-top: 7px; border-radius: 50%; background: #13131199; border: 4px solid var(--fg); cursor: grab; }
 .kbar-knob::-moz-range-track { background: transparent; }
 .kbar-knob::-moz-range-thumb { box-sizing: border-box; width: 30px; height: 30px; border-radius: 50%; background: #13131199; border: 4px solid var(--fg); cursor: grab; }
+
+/* Barcode camera */
+.scan-video { display: block; width: 100%; max-width: 30rem; height: 11rem; object-fit: cover; background: #000; border-radius: 12px; }

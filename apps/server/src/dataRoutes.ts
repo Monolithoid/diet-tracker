@@ -8,6 +8,8 @@ import {
   likeBodySchema,
   importStockBodySchema,
   patchStockBodySchema,
+  saveBarcodeBodySchema,
+  scanBodySchema,
   validateStockDoc,
   validateSettingsDoc,
   validateStructuresDoc,
@@ -132,6 +134,11 @@ export function registerDataRoutes(app: FastifyInstance, db: DB, now: () => numb
     const item = parse(addStockBodySchema, req.body);
     return reply.status(201).send({ items: data(req).addStock(item) });
   });
+
+  app.get("/api/barcodes", async (req) => ({ barcodes: data(req).listBarcodes() }));
+  app.put("/api/barcodes", async (req) => ({ barcodes: data(req).saveBarcode(parse(saveBarcodeBodySchema, req.body)) }));
+  app.delete<{ Params: { code: string } }>("/api/barcodes/:code", async (req) => ({ barcodes: data(req).deleteBarcode(req.params.code) }));
+  app.post("/api/stock/scan", async (req) => data(req).scanIntoStock(parse(scanBodySchema, req.body)));
 
   app.patch<{ Params: { id: string } }>("/api/stock/:id", async (req) => ({
     items: data(req).updateStock(req.params.id, parse(patchStockBodySchema, req.body)),

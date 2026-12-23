@@ -2,6 +2,8 @@ import { CATEGORIES, CATEGORY_LABELS, SLOTS, UNITS, type Category, type PatchSto
 import { addStock, ApiError, deleteStock, getStock, updateStock } from "./api";
 import { el } from "./dom";
 import { mountSheetsBlock } from "./sheets-panel";
+import { barcodesBlock } from "./barcodes-block";
+import { mountScanPanel } from "./scan-panel";
 import { iconButton } from "./icons";
 import { copyButtons, errorText, SLOT_FR, UNIT_FR } from "./shared-ui";
 
@@ -25,6 +27,7 @@ const categoryName = (c: Category | undefined) => (c ? CATEGORY_LABELS[c].charAt
 
 /** The stock: the list, or with `id` the page holding every detail of one line. */
 export function mountStockPanel(root: HTMLElement, id?: string) {
+  if (id === "scan") return mountScanPanel(root);
   let items: StoredStockItem[] = [];
   const message = el("p", { class: "status bad", role: "alert" });
   const list = el("div", { class: "table-wrap" });
@@ -218,7 +221,7 @@ export function mountStockPanel(root: HTMLElement, id?: string) {
       (r) => {
         const found = r.items.find((i) => i.id === id);
         const back = el("a", { href: "#stock" }, "Retour au stock");
-        page.replaceChildren(...(found ? [el("h1", {}, found.name), editor(found)] : [el("p", { class: "status bad" }, "Cet article n'existe plus."), el("p", {}, back)]));
+        page.replaceChildren(...(found ? [el("h1", {}, found.name), editor(found), barcodesBlock(found)] : [el("p", { class: "status bad" }, "Cet article n'existe plus."), el("p", {}, back)]));
       },
       (e) => page.replaceChildren(el("p", { class: "status bad" }, errorText(e))),
     );
@@ -232,6 +235,7 @@ export function mountStockPanel(root: HTMLElement, id?: string) {
   });
   root.append(
     el("h1", {}, "Stock"),
+    el("p", {}, el("a", { class: "button", href: "#stock/scan" }, "Scanner des achats")),
     sheetsBox,
     form,
     message,
