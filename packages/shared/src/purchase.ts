@@ -28,6 +28,8 @@ export interface PurchaseFood {
   quantity: number;
   /** Past this day (`YYYY-MM-DD`) the stock of this food does not count. */
   expiresOn?: string;
+  /** Always have this much, in `unit`: below it the food is bought whatever the points say. */
+  minQuantity?: number;
 }
 
 /** Meals left to cover in the range: breakfasts, lunches, dinners. */
@@ -58,6 +60,8 @@ export interface Proposed {
   points: number;
   /** Not needed for the points: a food that keeps, suggested to vary the category. Optional to buy; not part of `bought`. */
   diversity?: boolean;
+  /** Forced by the minimum of its stock line. */
+  minimum?: boolean;
 }
 export interface CategoryPurchase {
   category: Category;
@@ -92,6 +96,15 @@ export function categoryStock(foods: PurchaseFood[], category: Category, today: 
     .filter((f) => f.category === category && f.quantity > 0 && (f.expiresOn === undefined || f.expiresOn >= today))
     .sort((a, b) => cmp(normName(a.name), normName(b.name)) || cmp(a.name, b.name) || a.quantity - b.quantity || cmp(a.expiresOn ?? "9999", b.expiresOn ?? "9999")) // a fixed order: the sum must not depend on the input order
     .reduce((s, f) => s + pointsFor(f, f.quantity), 0);
+}
+
+/** What brings a stock line back to its minimum, in whole purchase lots if it has one. Past-date stock counts for nothing. */
+export function restockQuantity(line: { quantity: number; minQuantity?: number; purchaseLot?: number; expiresOn?: string }, today: string): number {
+  if (line.minQuantity === undefined) return 0;
+  const have = line.expiresOn !== undefined && line.expiresOn < today ? 0 : line.quantity;
+  const lack = Math.round((line.minQuantity - have) * 1000) / 1000;
+  if (lack <= 0) return 0;
+  return line.purchaseLot ? Math.ceil(lack / line.purchaseLot - 1e-9) * line.purchaseLot : lack;
 }
 
 /** The quantity to buy for `target` points: whole lots (rounded up), or whole grams, millilitres or pieces. */
@@ -172,19 +185,32 @@ export function planPurchase(ctx: PurchaseContext): CategoryPurchase[] {
   const out: CategoryPurchase[] = [];
   for (const category of CATEGORIES) {
     const need = categoryNeed(ctx.structures, ctx.budgets, ctx.remaining, category);
-    if (need <= EPS) continue;
+    // The foods under their minimum come first: their points count, so the rest of the category only fills the gap.
+    const forced = ctx.foods
+      .filter((f) => f.category === category && restockQuantity(f, ctx.today) > 0)
+      .sort((a, b) => cmp(normName(a.name), normName(b.name)))
+      .map((f) => ({ name: f.name, unit: f.unit, quantity: restockQuantity(f, ctx.today), exact: pointsFor(f, restockQuantity(f, ctx.today)) }));
+    if (need <= EPS && !forced.length) continue;
     const stock = categoryStock(ctx.foods, category, ctx.today);
     const toBuy = Math.max(0, need - stock);
-    const { proposed, bought } = toBuy > EPS ? spread(ctx, category, toBuy) : { proposed: [], bought: 0 };
+    const forcedPoints = forced.reduce((s, p) => s + p.exact, 0);
+    const rest = Math.max(0, toBuy - forcedPoints);
+    // With a forced food already there, a crumb inside the tolerance is not worth one more food.
+    const fill = rest > EPS && !(forced.length && rest <= (toBuy * ctx.tolerance) / 100);
+    const names = new Set(forced.map((p) => normName(p.name)));
+    const spreadCtx = { ...ctx, foods: ctx.foods.filter((f) => !names.has(normName(f.name))), foodsPerSplit: Math.max(1, ctx.foodsPerSplit - forced.length) };
+    const added = fill ? spread(spreadCtx, category, rest) : { proposed: [], bought: 0 };
+    const proposed: Proposed[] = [...forced.map(({ exact, ...p }) => ({ ...p, points: round2(exact), minimum: true })), ...added.proposed];
+    const bought = forcedPoints + added.bought;
     out.push({
       category,
       need: round2(need),
       stock: round2(stock),
       toBuy: round2(toBuy),
-      proposed: [...proposed, ...variety(ctx, category, proposed)],
+      proposed: [...proposed, ...(need > EPS ? variety(ctx, category, proposed) : [])],
       bought: round2(bought),
       surplus: round2(Math.max(0, bought - toBuy)),
-      unknown: toBuy > EPS && !ctx.foods.some((f) => f.category === category && f.kcal > 0),
+      unknown: fill && !ctx.foods.some((f) => f.category === category && f.kcal > 0),
     });
   }
   return out;

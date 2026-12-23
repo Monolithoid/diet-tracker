@@ -36,7 +36,7 @@ export async function copy(text: string, button: HTMLButtonElement) {
 
 /** Stock as a document: `stock@2` when some line has a sheet or a date, else the plain `stock@1`. */
 function stockDoc(items: StoredStockItem[]) {
-  const clean = items.map(({ id: _id, ...line }) => line) as StockItem2[];
+  const clean = items.map(({ id: _id, minQuantity: _min, ...line }) => line) as StockItem2[];
   const plain = clean.every((l) => Object.keys(l).every((k) => ["name", "quantity", "unit", "fresh"].includes(k)));
   return plain ? ({ format: STOCK_FORMAT, items: clean } as const) : ({ format: STOCK2_FORMAT, items: clean } as const);
 }

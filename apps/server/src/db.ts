@@ -218,6 +218,10 @@ CREATE TABLE day_expenditure (
   PRIMARY KEY (user_id, day)
 );
 `,
+  // 14: the quantity to always have of a stock line: below it, the shopping list asks for it.
+  `
+ALTER TABLE stock_items ADD COLUMN min_quantity REAL CHECK (min_quantity IS NULL OR min_quantity > 0);
+`,
 ];
 
 /** `upTo` stops after that many migrations: only for tests that check an upgrade from an older database. */

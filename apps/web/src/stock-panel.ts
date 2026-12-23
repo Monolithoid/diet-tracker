@@ -49,6 +49,7 @@ export function mountStockPanel(root: HTMLElement, id?: string) {
     const min = num(i.minPortion, "Portion minimale");
     const max = num(i.maxPortion, "Portion maximale");
     const lot = num(i.purchaseLot, "Lot d'achat");
+    const least = num(i.minQuantity, "Minimum en stock");
     const slotBoxes = SLOTS.map((s) => {
       const box = el("input", { type: "checkbox", checked: i.slots ? i.slots.includes(s) : false, ariaLabel: `${SLOT_FR[s]} pour ${i.name}` });
       return [s, box, el("label", { class: "check" }, box, ` ${SLOT_FR[s]}`)] as const;
@@ -74,6 +75,7 @@ export function mountStockPanel(root: HTMLElement, id?: string) {
       { class: "editor" },
       el("div", { class: "grid" },
         field(`Quantité (${u})`, quantity),
+        field(`Minimum en stock (${u})`, least, "en dessous, ajouté aux courses"),
         field("Conservation", keeping),
         field("Péremption", date, "vide : pas de date"),
         field("Catégorie", category),
@@ -92,7 +94,7 @@ export function mountStockPanel(root: HTMLElement, id?: string) {
       ev.preventDefault();
       const n = (inp: HTMLInputElement) => (inp.value.trim() === "" ? undefined : Number(inp.value));
       const checked = slotBoxes.filter(([, b]) => b.checked).map(([s]) => s);
-      const patch: PatchStock = { expiresOn: date.value === "" ? null : date.value, purchaseLot: n(lot) ?? null, slots: checked.length && checked.length < SLOTS.length ? checked : null, liked: liked.checked, fresh: keeping.value === "fresh" };
+      const patch: PatchStock = { expiresOn: date.value === "" ? null : date.value, purchaseLot: n(lot) ?? null, slots: checked.length && checked.length < SLOTS.length ? checked : null, liked: liked.checked, fresh: keeping.value === "fresh", minQuantity: n(least) ?? null };
       // The quantity is only sent when the person changed it, and refused if the stock moved meanwhile.
       if (Number(quantity.value) !== i.quantity) Object.assign(patch, { quantity: Number(quantity.value), expectedQuantity: i.quantity });
       if (category.value) {
@@ -168,7 +170,8 @@ export function mountStockPanel(root: HTMLElement, id?: string) {
     const edit = iconButton("edit", `Modifier ${i.name}`, { cls: "ghost" });
     edit.onclick = () => (location.hash = `stock/${i.id}`);
     const expired = i.expiresOn !== undefined && i.expiresOn < today();
-    const note = i.quantity <= 0 ? "épuisé" : expired ? "périmé" : null;
+    const short = i.minQuantity !== undefined && i.quantity < i.minQuantity;
+    const note = i.quantity <= 0 ? "épuisé" : expired ? "périmé" : short ? "sous le minimum" : null;
     return el("tr", { class: note ? "lack" : "" }, el("td", {}, i.name, note ? el("small", {}, note) : null), el("td", { class: "quantity" }, input, ` ${UNIT_FR[i.unit]}`), el("td", { class: "tool" }, used), el("td", { class: "tool" }, edit));
   };
 
@@ -235,7 +238,7 @@ export function mountStockPanel(root: HTMLElement, id?: string) {
     order,
     list,
     copy,
-    el("p", { class: "note" }, "Ce que tu as. Un article à 0 reste dans la liste, en rouge (épuisé) ; « Épuisé » met un article à 0 d'un clic ; le crayon ouvre tous ses paramètres, et la suppression. Ajouter un article déjà présent additionne les quantités. Les articles épuisés ne sont pas copiés. Marque « Frais » ce qui se garde peu : les repas composés l'utilisent en premier (surgelé, conserve et sec restent en longue conservation)."),
+    el("p", { class: "note" }, "Ce que tu as. Un article à 0 reste dans la liste, en rouge (épuisé) ; « Épuisé » met un article à 0 d'un clic ; le crayon ouvre tous ses paramètres, et la suppression. Donne un « minimum en stock » pour qu'un article soit toujours ajouté aux courses dès qu'il passe dessous (il n'est pas inclus dans la copie). Ajouter un article déjà présent additionne les quantités. Les articles épuisés ne sont pas copiés. Marque « Frais » ce qui se garde peu : les repas composés l'utilisent en premier (surgelé, conserve et sec restent en longue conservation)."),
   );
   void run(getStock);
 }
