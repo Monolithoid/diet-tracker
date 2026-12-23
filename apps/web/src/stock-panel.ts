@@ -235,7 +235,7 @@ export function mountStockPanel(root: HTMLElement, id?: string) {
   });
   root.append(
     el("h1", {}, "Stock"),
-    el("p", {}, el("a", { class: "button scan-link", href: "#stock/scan", title: "Scanner des achats" }, icon("barcode"), "Scanner")),
+    el("p", {}, el("a", { class: "button scan-link", href: "#stock/scan", title: "Scanner des achats", ariaLabel: "Scanner des achats" }, icon("barcode"))),
     sheetsBox,
     form,
     message,
