@@ -5,10 +5,12 @@ import { getMe, logout } from "./api";
 import { el } from "./dom";
 import { icon, type IconName } from "./icons";
 import { mountImportPanel } from "./import-panel";
+import { installButton } from "./install";
 import { mountMealsPanel } from "./meals-panel";
 import { mountSettingsPanel } from "./settings-panel";
 import { mountShoppingPanel } from "./shopping-panel";
 import { mountStockPanel } from "./stock-panel";
+import { keepScreenOn } from "./wake-lock";
 
 const app = document.getElementById("app")!;
 
@@ -139,6 +141,7 @@ function showApp(me: Me) {
       "Format d'import",
     ),
     el("a", { class: "tab", href: "/privacy" }, icon("lock"), "Confidentialité"),
+    installButton(),
     el(
       "div",
       { class: "account" },
@@ -221,6 +224,7 @@ function showApp(me: Me) {
   render();
 }
 
+keepScreenOn();
 getMe().then(
   (me) => (me ? showApp(me) : showLogin()),
   () =>

@@ -1,7 +1,7 @@
 /** Small line icons drawn with SVG elements (nothing is parsed from text). */
 const NS = "http://www.w3.org/2000/svg";
 
-export type IconName = "play" | "gear" | "trash" | "check" | "next" | "edit" | "die" | "plus" | "meal" | "stock" | "cart" | "import" | "admin" | "format" | "lock" | "barcode";
+export type IconName = "play" | "gear" | "trash" | "check" | "next" | "edit" | "die" | "plus" | "meal" | "stock" | "cart" | "import" | "admin" | "format" | "lock" | "barcode" | "install";
 
 const node = (tag: string, attrs: Record<string, string>) => {
   const n = document.createElementNS(NS, tag);
@@ -54,6 +54,8 @@ function shapes(name: IconName): Element[] {
     case "barcode":
       // Corner marks of a viewfinder around bars.
       return [path("M3 7V5h3M18 5h3v2M21 17v2h-3M6 19H3v-2"), path("M7 8v8M9.5 8v8M13 8v8M17 8v8")];
+    case "install":
+      return [node("rect", { x: "6", y: "2.5", width: "12", height: "19", rx: "2" }), path("M12 7v8"), path("M9 12l3 3 3-3")];
     case "format":
       return [path("M7 3h7l4 4v14H7z"), path("M14 3v4h4"), path("M9.5 12h5M9.5 16h5")];
   }
