@@ -4,7 +4,7 @@ import { el } from "./dom";
 import { mountSheetsBlock } from "./sheets-panel";
 import { barcodesBlock } from "./barcodes-block";
 import { mountScanPanel } from "./scan-panel";
-import { iconButton } from "./icons";
+import { icon, iconButton } from "./icons";
 import { copyButtons, errorText, SLOT_FR, UNIT_FR } from "./shared-ui";
 
 /** Today in the browser's time zone, written like the best-before dates. */
@@ -235,7 +235,7 @@ export function mountStockPanel(root: HTMLElement, id?: string) {
   });
   root.append(
     el("h1", {}, "Stock"),
-    el("p", {}, el("a", { class: "button", href: "#stock/scan" }, "Scanner des achats")),
+    el("p", {}, el("a", { class: "button scan-link", href: "#stock/scan", title: "Scanner des achats" }, icon("barcode"), "Scanner")),
     sheetsBox,
     form,
     message,
